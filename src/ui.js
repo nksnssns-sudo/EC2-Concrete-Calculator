@@ -48,7 +48,7 @@
   ],true);
   group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
-      ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Grubość ściany [mm]'],
+      ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','Odległość ściany od lica wieńca [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
       ['otherSupport','Szerokość drugiego oparcia [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['leff','Rozpiętość efektywna l_eff [mm]'],['extension','Zasięg górny od lica [mm]']]),
     ...['top','bottom'].flatMap(key => {
       const side = key === 'top' ? 'Góra' : 'Dół';
@@ -90,7 +90,7 @@
       const prefix = 'geometry.'+edge+'.'+layer+'.'+kind+'.';
       group(label,[
         select(prefix+'shape','Trasa osi',[['','Brak danych'],['straight','Prosta'],['bend90','Zagięcie 90°']]),
-        ...nums([['straight','L₁ od początku [mm]'],['tail','L₂ od końca łuku [mm]'],['mandrel','Trzpień D [mm]'],
+        ...nums([['startOffset','Położenie początku od wewnętrznej krawędzi wieńca [mm]'],['straight','L₁ od początku [mm]'],['tail','L₂ od końca łuku [mm]'],['mandrel','Trzpień D [mm]'],
           ['coverRequired','Wymagana otulina [mm]'],['coverActual','Najmniejsza otulina po trasie [mm]'],
           ['ab','a_b wg 8.3(3) [mm]'],['forceAtBend','F_bt przy łuku [kN/pręt]']].map(([key,title])=>[prefix+key,title])),
         select(prefix+'envelope','Weryfikacja obwiedni, odstępów i przejść',[

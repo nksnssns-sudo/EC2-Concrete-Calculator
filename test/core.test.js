@@ -237,3 +237,17 @@ test('nested table of contents links every operation for both and single-edge re
     assert.ok(report.indexOf('id="r7"')<report.indexOf('id="r8"'));
   }
 });
+
+test('editable reinforcement geometry dimensions accept values and reject invalid placement data', () => {
+  const valid = input({ringWidth:300,ringHeight:400,wall:180,wallOffset:60,stirrupDiameter:8});
+  assert.deepEqual(calculate(valid).errors, undefined);
+  assert.ok(calculate(input({wall:200,wallOffset:60,ringWidth:250})).errors.some(x=>x.includes('nie mieści')));
+  assert.ok(calculate(input({wall:100,wallOffset:-1})).errors.some(x=>x.includes('nieujemne')));
+  assert.ok(calculate(input({stirrupDiameter:41})).errors.some(x=>x.includes('strzemion')));
+  const misplaced=input();
+  misplaced.geometry.free.top.basic={startOffset:300};
+  assert.ok(calculate(misplaced).errors.some(x=>x.includes('Położenie początku')));
+  const positioned=input();
+  positioned.geometry.free.top.basic={startOffset:125};
+  assert.deepEqual(calculate(positioned).errors,undefined);
+});

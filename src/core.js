@@ -9,7 +9,7 @@
   const ec = clause => 'EN 1992-1-1:2004, ' + clause;
   const defaults = {
     edges: ['free', 'support'], mode: 'actions', annex: '', direction: 'X', concrete: 'C25/30', steel: 'B500',
-    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, cover: 25, ln: null, leff: null, otherSupport: null,
+    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: null, stirrupDiameter: null, cover: 25, ln: null, leff: null, otherSupport: null,
     fck: 25, fctm: 2.6, fctk: 1.8, fyk: 500, Es: 200000, gc: 1.5, gs: 1.15, acc: 1, act: 1,
     eta1: 1, alphas: [1, 1, 1, 1, 1], aggregate: 16, round: 10, unify: true,
     top: { phi: 8, spacing: 400, axis: null, present: true },
@@ -56,8 +56,17 @@
     for (const key of ['ln', 'leff', 'otherSupport', 'ringWidth', 'ringHeight', 'wall', 'dTop', 'dMin', 'zTop', 'zBottom', 'shift']) {
       check(p[key] === null || (known(p[key]) && p[key] > 0), key + ' musi być dodatnie lub puste.');
     }
+    check(p.stirrupDiameter === null || (known(p.stirrupDiameter) && p.stirrupDiameter >= 0 && p.stirrupDiameter <= 40), 'Średnica strzemion musi wynosić 0–40 mm lub być pusta.');
+    check(p.wallOffset === null || (known(p.wallOffset) && p.wallOffset >= 0), 'Przesunięcie ściany od lica wieńca musi być nieujemne lub puste.');
+    if (p.wall !== null && p.ringWidth !== null && p.wallOffset !== null) {
+      check(p.wallOffset + p.wall <= p.ringWidth, 'Ściana z zadanym przesunięciem nie mieści się w szerokości wieńca.');
+    }
     for (const key of ['dTop', 'dMin', 'zTop', 'zBottom']) check(p[key] === null || p[key] < p.h - p.cover, key + ' poza przekrojem.');
     check(p.ln === null || p.leff === null || p.leff >= p.ln, 'l_eff nie może być mniejsze od l_n.');
+    for (const [edge, sides] of Object.entries(p.geometry || {})) for (const [layer, families] of Object.entries(sides || {})) for (const [family, route] of Object.entries(families || {})) {
+      check(route.startOffset === undefined || route.startOffset === null || (known(route.startOffset) && route.startOffset >= 0 && route.startOffset <= (p.ringWidth ?? 0)),
+        'Położenie początku zakotwienia musi mieścić się w wieńcu (' + edge + ', ' + layer + ', ' + family + ').');
+    }
     for (const name of ['top', 'bottom']) {
       const bar = p[name];
       check(bar && known(bar.phi) && bar.phi > 0 && bar.phi <= 40 &&
