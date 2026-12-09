@@ -182,3 +182,26 @@ test('simple-span geometry rejects inconsistent UDL reference inference', () => 
   assert.equal(inconsistent.edges[0].layers[1].force,null);
   assert.equal(inconsistent.edges[0].status,FAIL);
 });
+
+test('single diameter reports count, per-bar force, stress and anchorage in review order', () => {
+  const expected = fixture.free_edge_expected;
+  const layer = calculate(input({ edges:['free'], FfreeBottom:expected.Fref_bottom_kN_per_m })).edges[0].layers[1];
+  const operations = layer.entries;
+  const titles = operations.map(item => item.title);
+  const countIndex = titles.findIndex(title => title.includes('liczba prętów na metr'));
+  const forceIndex = titles.findIndex(title => title.includes('siła w pojedynczym pręcie'));
+  const stressIndex = titles.findIndex(title => title.includes('naprężenie w pojedynczym pręcie'));
+  const yieldIndex = titles.findIndex(title => title === 'Granica plastyczności');
+  const bondIndex = titles.findIndex(title => title.includes('przyczepność'));
+  assert.ok(countIndex < forceIndex && forceIndex < stressIndex && stressIndex < yieldIndex && yieldIndex < bondIndex);
+  close(operations[countIndex].value, 5);
+  close(layer.force/1000, expected.Fref_bottom_kN_per_m);
+  close(layer.anchor.bars[0].F1/1000, expected.F1_bottom12_kN);
+  close(layer.anchor.sigma, expected.sigma_bottom_MPa);
+  close(layer.anchor.bars[0].basic, expected.lb_rqd_bottom12_mm);
+  close(layer.anchor.bars[0].rounded, expected.lbd_bottom_adopted_mm);
+  assert.match(operations[forceIndex].formula, /F_1 = F\/n/);
+  assert.match(operations[stressIndex].formula, /σ_sd = F_1\/A_φ/);
+  assert.match(operations[forceIndex].unit, /N$/);
+  assert.equal(operations[stressIndex].unit,'MPa');
+});

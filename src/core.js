@@ -201,15 +201,34 @@
       return { bars: [], sigma: null, status: REVIEW };
     }
     const source = ec('8.4.2–8.4.4 (8.2)–(8.6), tab. 8.2');
-    const sigma = r.step('Naprężenie wspólne w warstwie', 'σ_sd = F/A_s,prov', n(force) + '/' + n(layer.provided),
-      force / layer.provided, 'MPa', source, 'F [N/m]; rozdział proporcjonalny do pól na tym samym poziomie.');
-    const status = r.check('Granica plastyczności', 'f_yd', '≥', 'σ_sd', m.fyd, sigma, 'MPa', source, 'Naprężenie mieści się w granicy obliczeniowej.');
+    const singleDiameter = layer.bars.length === 1;
+    let sigma = null;
+    let status = REVIEW;
+    if (singleDiameter) {
+      const bar = layer.bars[0];
+      const count = r.step(bar.type + ' · liczba prętów na metr', 'n = 1000/s',
+        '1000/' + n(bar.spacing), density(bar.spacing), 'szt./m', ec('8.4.3'),
+        's — rozstaw prętów [mm]; n jest gęstością prętów w paśmie 1 m.');
+      const forcePerBar = r.step(bar.type + ' · siła w pojedynczym pręcie', 'F_1 = F/n',
+        n(force) + ' / ' + n(count), force / count, 'N', ec('8.4.3'),
+        'F [N/m] i n [szt./m]; wynik N/pręt.');
+      const stress = r.step(bar.type + ' · naprężenie w pojedynczym pręcie', 'σ_sd = F_1/A_φ',
+        n(forcePerBar) + ' / (π × ' + n(bar.phi) + '²/4)', forcePerBar / area(bar.phi), 'MPa', ec('8.4.3'),
+        'F_1 [N/pręt]; A_φ = πφ²/4 [mm²].');
+      sigma = stress;
+      status = r.check('Granica plastyczności', 'f_yd', '≥', 'σ_sd', m.fyd, sigma, 'MPa', ec('8.4.3'),
+        'Naprężenie w pojedynczym pręcie mieści się w granicy obliczeniowej.');
+    } else {
+      sigma = r.step('Naprężenie wspólne w warstwie', 'σ_sd = F/A_s,prov', n(force) + '/' + n(layer.provided),
+        force / layer.provided, 'MPa', ec('8.4.3'), 'F [N/m]; przy różnych średnicach wymagane uzasadnienie zgodności odkształceń.');
+      status = r.check('Granica plastyczności', 'f_yd', '≥', 'σ_sd', m.fyd, sigma, 'MPa', ec('8.4.3'), 'Naprężenie mieści się w granicy obliczeniowej.');
+    }
     const alpha = p.alphas.reduce((prod, a) => prod * a, 1);
     const bars = layer.bars.map(bar => {
       const name = bar.type + ' Ø' + bar.phi;
       const eta2 = Math.min(1, (132 - bar.phi) / 100);
       const count = r.step(name + ' · gęstość', 'n = 1000/s', '1000/' + n(bar.spacing), density(bar.spacing), 'szt./m', source, 'Gęstość rozliczeniowa, s [mm].');
-      const F1 = r.step(name + ' · siła w pręcie', 'F_1 = σ_sd A_φ', n(sigma) + ' × π × ' + n(bar.phi) + '²/4', sigma * area(bar.phi), 'N', source, 'A_φ = πφ²/4 [mm²].');
+      const F1 = singleDiameter ? force / count : r.step(name + ' · siła w pręcie', 'F_1,i = σ_sd A_φ,i', n(sigma) + ' × π × ' + n(bar.phi) + '²/4', sigma * area(bar.phi), 'N', source, 'A_φ,i = πφ_i²/4 [mm²]; zgodność odkształceń przyjęta jawnie.');
       const fbd = r.step(name + ' · przyczepność', 'f_bd = 2,25 η₁ η₂ f_ctd',
         '2,25 × ' + n(p.eta1) + ' × ' + n(eta2) + ' × ' + n(m.fctd), 2.25 * p.eta1 * eta2 * m.fctd, 'MPa', source,
         'η₁ — warunki przyczepności; η₂ = min(1; (132 − φ)/100).');
