@@ -1,0 +1,140 @@
+{
+  "notes": [
+    "Educational fixture, not a validated structural design. Exact values use the explicitly stated simplified model; separate physical/normative checks remain required.",
+    "Right bottom uses conservative z at span MRd as a specified example input, not a universal value; earlier report used another z and therefore stress differs slightly. Adopted lengths remain unchanged.",
+    "For right top z uses required singly reinforced stress block as a stated approximation, not exact elastic stress analysis; verify chosen model.",
+    "As_min right uses d_max=211 mm; left example tests only Chodor area assumption, not all minimum or torsion requirements.",
+    "Use relative tolerance 1e-8 for same numerical model; display rounding separately."
+  ],
+  "base_inputs": {
+    "h_mm": 240,
+    "b_mm": 1000,
+    "bw_mm": 250,
+    "cnom_mm": 25,
+    "leff_mm": 4000,
+    "concrete": "C25/30",
+    "steel": "B500",
+    "fck_MPa": 25,
+    "fctm_MPa": 2.6,
+    "fctk005_MPa": 1.8,
+    "fyk_MPa": 500,
+    "gamma_c": 1.5,
+    "gamma_s": 1.15,
+    "alpha_cc": 1,
+    "alpha_ct": 1,
+    "eta": 1,
+    "lambda": 0.8,
+    "eta1": 1,
+    "eta2": 1,
+    "anchorage_alphas": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "top": {
+      "phi_mm": 8,
+      "spacing_mm": 400
+    },
+    "bottom": {
+      "phi_mm": 12,
+      "spacing_mm": 200
+    },
+    "kA": 0.5,
+    "kM": 0.25,
+    "round_up_mm": 10,
+    "unify": true,
+    "geometry_available": false
+  },
+  "common_expected": {
+    "As_top_mm2_per_m": 125.66370614359172,
+    "As_bottom_mm2_per_m": 565.4866776461628,
+    "d_bottom_mm": 209,
+    "fyd_MPa": 434.7826086956522,
+    "fcd_MPa": 16.666666666666668,
+    "fbd_MPa": 2.7,
+    "x_mm": 18.4397829667227,
+    "z_mm": 201.62408681331092,
+    "MRd_kNm_per_m": 49.57205868934813
+  },
+  "free_edge_expected": {
+    "As_req_top_mm2_per_m": 282.7433388230814,
+    "As_req_bottom_mm2_per_m": 282.7433388230814,
+    "delta_As_top_mm2_per_m": 157.07963267948966,
+    "smax_phi8_mm": 320,
+    "smax_phi10_mm": 500,
+    "added_top_phi_mm": 10,
+    "added_top_spacing_mm": 400,
+    "combined_spacing_mm": 200,
+    "As_prov_top_mm2_per_m": 322.0132469929538,
+    "Fref_top_kN_per_m": 122.93188644481799,
+    "Fref_bottom_kN_per_m": 122.93188644481799,
+    "sigma_top_MPa": 381.7603393425239,
+    "sigma_bottom_MPa": 217.3913043478261,
+    "F1_top8_kN": 19.18936764016671,
+    "F1_top10_kN": 29.983386937760486,
+    "F1_bottom12_kN": 24.586377288963597,
+    "lb_rqd_top8_mm": 282.78543655001766,
+    "lb_rqd_top10_mm": 353.4817956875221,
+    "lb_rqd_bottom12_mm": 241.54589371980674,
+    "lbd_top8_adopted_mm": 290,
+    "lbd_top10_adopted_mm": 360,
+    "lbd_top_unified_mm": 360,
+    "lbd_bottom_adopted_mm": 250,
+    "geometry_status": "DO SPRAWDZENIA",
+    "overall_status": "DO SPRAWDZENIA"
+  },
+  "supported_edge_scenarios": [
+    {
+      "mode": "known_moment",
+      "inputs": {
+        "Mref_kNm_per_m": 32.55,
+        "Vref_kN_per_m": 32.55,
+        "NEd_kN_per_m": 0,
+        "d_top_for_bending_mm": 210,
+        "d_top_for_min_mm": 211,
+        "z_bottom_for_shear_mm": 201.62408681331092
+      },
+      "expected": {
+        "Mref_top_kNm_per_m": 8.1375,
+        "z_top_mm": 208.83099248297688,
+        "As_M_mm2_per_m": 89.62390963843968,
+        "As_min_mm2_per_m": 285.272,
+        "As_prov_top_mm2_per_m": 322.0132469929538,
+        "added_top_phi_mm": 10,
+        "added_top_spacing_mm": 400,
+        "sigma_top_MPa": 121.01029258264298,
+        "sigma_bottom_MPa": 59.66676442392031,
+        "lbd_top_unified_mm": 120,
+        "lbd_bottom_adopted_mm": 120,
+        "geometry_status": "DO SPRAWDZENIA"
+      }
+    },
+    {
+      "mode": "reference_from_MRd",
+      "inputs": {
+        "Mref_kNm_per_m": 49.57205868934813,
+        "Vref_kN_per_m": 49.57205868934813,
+        "NEd_kN_per_m": 0,
+        "d_top_for_bending_mm": 210,
+        "d_top_for_min_mm": 211,
+        "z_bottom_for_shear_mm": 201.62408681331092
+      },
+      "expected": {
+        "Mref_top_kNm_per_m": 12.393014672337033,
+        "z_top_mm": 208.21438639952228,
+        "As_M_mm2_per_m": 136.89704270329216,
+        "As_min_mm2_per_m": 285.272,
+        "As_prov_top_mm2_per_m": 322.0132469929538,
+        "added_top_phi_mm": 10,
+        "added_top_spacing_mm": 400,
+        "sigma_top_MPa": 184.83852420692455,
+        "sigma_bottom_MPa": 90.86956521739131,
+        "lbd_top_unified_mm": 180,
+        "lbd_bottom_adopted_mm": 120,
+        "geometry_status": "DO SPRAWDZENIA"
+      }
+    }
+  ]
+}
