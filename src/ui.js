@@ -90,9 +90,11 @@
       const prefix = 'geometry.'+edge+'.'+layer+'.'+kind+'.';
       group(label,[
         select(prefix+'shape','Trasa osi',[['','Brak danych'],['straight','Prosta'],['bend90','Zagięcie 90°']]),
+        select(prefix+'direction','Kierunek zagięcia',[['','Brak danych'],['up','W górę'],['down','W dół']]),
         ...nums([['startOffset','Położenie początku względem wewnętrznego lica [mm]'],['centerY','Współrzędna osi pręta od góry wieńca [mm]'],['straight','L₁ od początku [mm]'],['tail','L₂ od końca łuku [mm]'],['mandrel','Trzpień D [mm]'],
           ['coverRequired','Wymagana otulina [mm]'],['coverActual','Najmniejsza otulina po trasie [mm]'],
           ['ab','a_b wg 8.3(3) [mm]'],['forceAtBend','F_bt przy łuku [kN/pręt]']].map(([key,title])=>[prefix+key,title])),
+        check(prefix+'stirrupEnvelopeConfirmed','Potwierdzono przyjętą obwiednię położenia strzemion'),
         select(prefix+'envelope','Weryfikacja obwiedni, odstępów i przejść',[
           ['','Brak weryfikacji'],['pass','Sprawdzono detal'],['fail','Wykryto kolizję']
         ])

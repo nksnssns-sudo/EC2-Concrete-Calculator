@@ -163,6 +163,23 @@ test('straight anchorage checks concrete envelope and leaves stirrup clashes con
   result=calc();
   assert.equal(result.status,REVIEW);
   assert.equal(result.pathModel,null);
+  p.ringWidth=20;
+  p.ringHeight=300;
+  p.stirrupDiameter=null;
+  path.startOffset=0;
+  path.straight=290;
+  path.centerY=150;
+  result=calc();
+  assert.equal(result.status,FAIL);
+  p.ringWidth=250;
+  path.startOffset=-100;
+  path.straight=290;
+  result=calc();
+  assert.equal(result.status,REVIEW);
+  path.startOffset=300;
+  path.straight=50;
+  result=calc();
+  assert.equal(result.status,FAIL);
 });
 
 test('invalid inputs never generate a calculation', () => {
@@ -294,4 +311,38 @@ test('support wall overlap uses signed offset and is separate from bearing capac
   p.wallOffset=null;
   edge=calculate(p).edges[0];
   assert.equal(edge.checks.find(item=>item.title==='Geometryczne oparcie wieńca na ścianie').status,REVIEW);
+});
+
+
+test('90-degree bend geometry checks both directions, swept margins, length and mandrel', () => {
+  const make = (direction, overrides={}) => {
+    const p=input({edges:['free'],ringWidth:600,ringHeight:500,cover:25,stirrupDiameter:8,FfreeBottom:100});
+    p.geometry.free.bottom.basic={shape:'bend90',direction,startOffset:50,centerY:250,straight:100,tail:100,mandrel:80,ab:50,forceAtBend:10,...overrides};
+    return {p, result:()=>calculate(p).edges[0].layers[1].detail[0]};
+  };
+  for(const direction of ['down','up']) {
+    const {result}=make(direction);
+    const item=result();
+    assert.equal(item.pathModel.shape,'bend90');
+    close(item.pathModel.radius,(80+12)/2);
+    close(item.available,100+Math.PI*46/2+100);
+    assert.equal(item.status,REVIEW);
+  }
+  const boundary=make('down',{ringWidth:231,ringHeight:431});
+  let item=boundary.result();
+  assert.equal(item.status,REVIEW);
+  assert.equal(item.pathModel.maxX,202);
+  assert.equal(item.pathModel.maxY,402);
+  const horizontal=make('down',{stirrupEnvelopeConfirmed:true});
+  horizontal.p.ringWidth=230;
+  assert.equal(horizontal.result().status,FAIL);
+  const vertical=make('down',{stirrupEnvelopeConfirmed:true});
+  vertical.p.ringHeight=430;
+  assert.equal(vertical.result().status,FAIL);
+  const short=make('up',{straight:10,tail:10});
+  assert.equal(short.result().status,FAIL);
+  const unknown=make('down',{centerY:null});
+  assert.equal(unknown.result().status,REVIEW);
+  const mandrel=make('up',{mandrel:10});
+  assert.equal(mandrel.result().status,FAIL);
 });
