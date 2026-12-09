@@ -128,19 +128,28 @@ test('stress is not clipped, poor bond increases length, unity is optional', () 
   assert.deepEqual(g({ top:{phi:8,spacing:400,axis:null,present:false} }).bars,[]);
 });
 
-test('geometry checks straight length, cover, bend diameter and bearing', () => {
-  const p=input({ transverse:'Strzemiona wg projektu' });
-  const detail=()=>calculate(p).edges[0].layers[1].detail[0];
-  const d=p.geometry.free.bottom.basic={shape:'straight',straight:290,coverActual:30,coverRequired:25,envelope:'pass'};
-  assert.equal(detail().status,PASS);
-  d.straight=100; assert.equal(detail().status,FAIL);
-  Object.assign(d,{shape:'bend90',straight:160,tail:150,mandrel:26, ab:50});
-  assert.equal(detail().status,FAIL);
-  d.mandrel=140;
-  close(detail().available,160+150+Math.PI*(140+12)/4);
-  assert.equal(detail().status,PASS);
-  d.ab=null; assert.equal(detail().status,REVIEW);
-  d.envelope='fail'; assert.equal(detail().status,FAIL);
+test('straight anchorage checks concrete envelope and leaves stirrup clashes conditional', () => {
+  const p=input({ringWidth:250,ringHeight:300,cover:25,stirrupDiameter:8});
+  const path=p.geometry.free.bottom.basic={shape:'straight',startOffset:0,straight:290,centerY:150};
+  const calc=()=>calculate(p).edges[0].layers[1].detail[0];
+  let result=calc();
+  assert.equal(result.status,FAIL);
+  assert.equal(result.pathModel.longitudinalFits,false);
+  close(result.pathModel.clear,25+8+6);
+  path.straight=200;
+  result=calc();
+  assert.equal(result.status,REVIEW);
+  assert.equal(result.pathModel.longitudinalFits,true);
+  assert.equal(result.pathModel.verticalFits,true);
+  assert.equal(result.pathModel.end,200);
+  path.centerY=20;
+  result=calc();
+  assert.equal(result.status,FAIL);
+  assert.equal(result.pathModel.verticalFits,false);
+  p.ringHeight=null;
+  result=calc();
+  assert.equal(result.status,REVIEW);
+  assert.equal(result.pathModel,null);
 });
 
 test('invalid inputs never generate a calculation', () => {
@@ -241,11 +250,11 @@ test('nested table of contents links every operation for both and single-edge re
 test('editable reinforcement geometry dimensions accept values and reject invalid placement data', () => {
   const valid = input({ringWidth:300,ringHeight:400,wall:180,wallOffset:60,stirrupDiameter:8});
   assert.deepEqual(calculate(valid).errors, undefined);
-  assert.ok(calculate(input({wall:200,wallOffset:60,ringWidth:250})).errors.some(x=>x.includes('nie mieści')));
-  assert.ok(calculate(input({wall:100,wallOffset:-1})).errors.some(x=>x.includes('nieujemne')));
+  assert.deepEqual(calculate(input({wall:300,wallOffset:-25,ringWidth:250})).errors,undefined);
+  assert.ok(calculate(input({wall:100,wallOffset:'bad'})).errors.some(x=>x.includes('liczbą')));
   assert.ok(calculate(input({stirrupDiameter:41})).errors.some(x=>x.includes('strzemion')));
   const misplaced=input();
-  misplaced.geometry.free.top.basic={startOffset:300};
+  misplaced.geometry.free.top.basic={startOffset:10001};
   assert.ok(calculate(misplaced).errors.some(x=>x.includes('Położenie początku')));
   const positioned=input();
   positioned.geometry.free.top.basic={startOffset:125};

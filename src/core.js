@@ -57,15 +57,12 @@
       check(p[key] === null || (known(p[key]) && p[key] > 0), key + ' musi być dodatnie lub puste.');
     }
     check(p.stirrupDiameter === null || (known(p.stirrupDiameter) && p.stirrupDiameter >= 0 && p.stirrupDiameter <= 40), 'Średnica strzemion musi wynosić 0–40 mm lub być pusta.');
-    check(p.wallOffset === null || (known(p.wallOffset) && p.wallOffset >= 0), 'Przesunięcie ściany od lica wieńca musi być nieujemne lub puste.');
-    if (p.wall !== null && p.ringWidth !== null && p.wallOffset !== null) {
-      check(p.wallOffset + p.wall <= p.ringWidth, 'Ściana z zadanym przesunięciem nie mieści się w szerokości wieńca.');
-    }
+    check(p.wallOffset === null || known(p.wallOffset), 'Przesunięcie ściany względem wieńca musi być liczbą lub być puste.');
     for (const key of ['dTop', 'dMin', 'zTop', 'zBottom']) check(p[key] === null || p[key] < p.h - p.cover, key + ' poza przekrojem.');
     check(p.ln === null || p.leff === null || p.leff >= p.ln, 'l_eff nie może być mniejsze od l_n.');
     for (const [edge, sides] of Object.entries(p.geometry || {})) for (const [layer, families] of Object.entries(sides || {})) for (const [family, route] of Object.entries(families || {})) {
-      check(route.startOffset === undefined || route.startOffset === null || (known(route.startOffset) && route.startOffset >= 0 && route.startOffset <= (p.ringWidth ?? 0)),
-        'Położenie początku zakotwienia musi mieścić się w wieńcu (' + edge + ', ' + layer + ', ' + family + ').');
+      check(route.startOffset === undefined || route.startOffset === null || (known(route.startOffset) && Math.abs(route.startOffset) <= 10000),
+        'Położenie początku zakotwienia musi być współrzędną względną w zakresie ±10000 mm (' + edge + ', ' + layer + ', ' + family + ').');
     }
     for (const name of ['top', 'bottom']) {
       const bar = p[name];
@@ -273,6 +270,34 @@
     const label = bar.type + ' Ø' + bar.phi;
     const { straight, tail, mandrel, coverRequired, coverActual, ab, envelope } = detail || {};
     const bent = detail?.shape === 'bend90';
+    if (detail?.shape === 'straight') {
+      const start = detail.startOffset, ringWidth = p.ringWidth, ringHeight = p.ringHeight;
+      if (![start, straight, ringWidth, ringHeight].every(known) || straight < 0 || !known(p.stirrupDiameter) ||
+          !known(detail.centerY)) {
+        r.step(label + ' · automatyczne sprawdzenie prostej trasy', 'x_pocz + L ≤ b_w − c_nom − φ/2', 'brak wymaganych danych', null, 'mm', source,
+          'Wymagane b_w, h_w, x_pocz względem wewnętrznego lica, y osi pręta, c_nom i średnica strzemion.',
+          {status: REVIEW, conclusion: 'Podaj wymiary wieńca, położenie początku i osi oraz średnicę strzemion.'});
+        return { status: REVIEW, available: null, pathModel: null };
+      }
+      const radius = bar.phi / 2;
+      const clear = p.cover + p.stirrupDiameter + radius;
+      const end = start + straight;
+      const maxEnd = ringWidth - clear;
+      const y = detail.centerY;
+      const verticalFits = y - radius >= clear && y + radius <= ringHeight - clear;
+      const longitudinalFits = end <= maxEnd;
+      const pathModel = { shape: 'straight', start, end, y, radius, ringWidth, ringHeight, clear, longitudinalFits, verticalFits };
+      r.step(label + ' · obwiednia prostej trasy', 'x_koniec = x_pocz + L; x_koniec + φ/2 ≤ b_w − c_nom − φ_str − φ/2',
+        n(start) + ' + ' + n(straight) + ' + ' + n(radius) + ' ≤ ' + n(ringWidth) + ' − ' + n(p.cover) + ' − ' + n(p.stirrupDiameter) + ' − ' + n(radius),
+        maxEnd - end, 'mm', source, 'x_pocz liczony od wewnętrznego lica; kierunek dodatni ku zewnętrzu. Oś końca pręta musi mieścić się w betonie z otuliną i poza klatką strzemion.');
+      const longitudinal = r.check(label + ' · obwiednia podłużna w wieńcu', 'b_w − c_nom − φ_str − φ/2 − x_pocz − L', '≥', '0', maxEnd - end, 0, 'mm', source, 'Prosty pręt mieści się wzdłuż wieńca.');
+      const vertical = r.check(label + ' · obwiednia pionowa w wieńcu', 'y − φ/2 ≥ c_nom + φ_str; y + φ/2 ≤ h_w − c_nom − φ_str', '≥', '0', verticalFits ? 0 : -1, 0, 'mm', source, 'Wymagana otulina betonu i odstęp od obrysu strzemion zachowane.');
+      const status = longitudinal === FAIL || vertical === FAIL ? FAIL : REVIEW;
+      if (status === REVIEW) r.step(label + ' · kolizje ze strzemionami', 'odstęp od rzeczywistej klatki strzemion ≥ 0', 'brak położenia klatki i rozstawu strzemion', null, 'mm', source,
+        'Znana średnica strzemion nie określa ich rzeczywistego przebiegu ani położenia. Nie potwierdza braku kolizji.',
+        {status: REVIEW, conclusion: 'Potwierdź przebieg i położenie strzemion na detalu.'});
+      return { status, available: straight, pathModel };
+    }
     if (!known(straight) || straight < 0 || !['straight', 'bend90'].includes(detail?.shape) ||
       (bent && (!known(tail) || tail < 0 || !known(mandrel) || mandrel <= 0))) {
       r.check(label + ' · dostępna długość od początku zakotwienia', 'l_dost', '≥', 'l_bd,przyj', null, bar.adopted, 'mm', source);
