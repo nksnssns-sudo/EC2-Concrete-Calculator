@@ -272,6 +272,10 @@
     const bent = detail?.shape === 'bend90';
     if (detail?.shape === 'straight') {
       const start = detail.startOffset, ringWidth = p.ringWidth, ringHeight = p.ringHeight;
+      const lengthStatus = known(straight) && known(bar.adopted)
+        ? r.check(label + ' · długość wymagana', 'L', '≥', 'l_bd,przyj', straight, bar.adopted, 'mm', source,
+          'Długość geometryczna zapewnia wymaganą długość zakotwienia.') : REVIEW;
+      if (lengthStatus === FAIL) return { status: FAIL, available: straight, pathModel: null };
       if (![start, straight, ringWidth, ringHeight].every(known) || straight < 0 || !known(p.stirrupDiameter) ||
           !known(detail.centerY)) {
         r.step(label + ' · automatyczne sprawdzenie prostej trasy', 'x_pocz + L ≤ b_w − c_nom − φ/2', 'brak wymaganych danych', null, 'mm', source,
@@ -280,21 +284,29 @@
         return { status: REVIEW, available: null, pathModel: null };
       }
       const radius = bar.phi / 2;
-      const clear = p.cover + p.stirrupDiameter + radius;
+      const requiredCover = known(detail.coverRequired) ? Math.max(p.cover, detail.coverRequired) : p.cover;
+      const concreteClear = requiredCover + radius;
+      const stirrupClear = requiredCover + p.stirrupDiameter + radius;
       const end = start + straight;
-      const maxEnd = ringWidth - clear;
+      const maxEnd = ringWidth - stirrupClear;
       const y = detail.centerY;
-      const verticalFits = y - radius >= clear && y + radius <= ringHeight - clear;
+      const concreteVerticalMargin = Math.min(y - concreteClear, ringHeight - concreteClear - y);
+      const stirrupVerticalMargin = Math.min(y - stirrupClear, ringHeight - stirrupClear - y);
+      const verticalFits = stirrupVerticalMargin >= 0;
       const longitudinalFits = end <= maxEnd;
-      const pathModel = { shape: 'straight', start, end, y, radius, ringWidth, ringHeight, clear, longitudinalFits, verticalFits };
-      r.step(label + ' · obwiednia prostej trasy', 'x_koniec = x_pocz + L; x_koniec + φ/2 ≤ b_w − c_nom − φ_str − φ/2',
-        n(start) + ' + ' + n(straight) + ' + ' + n(radius) + ' ≤ ' + n(ringWidth) + ' − ' + n(p.cover) + ' − ' + n(p.stirrupDiameter) + ' − ' + n(radius),
+      const pathModel = { shape: 'straight', start, end, y, radius, ringWidth, ringHeight, concreteClear, stirrupClear, longitudinalFits, verticalFits };
+      r.step(label + ' · obwiednia prostej trasy', 'm_x = b_w − c_req − φ_str − φ/2 − x_pocz − L',
+        n(ringWidth) + ' − ' + n(requiredCover) + ' − ' + n(p.stirrupDiameter) + ' − ' + n(radius) + ' − ' + n(start) + ' − ' + n(straight),
         maxEnd - end, 'mm', source, 'x_pocz liczony od wewnętrznego lica; kierunek dodatni ku zewnętrzu. Oś końca pręta musi mieścić się w betonie z otuliną i poza klatką strzemion.');
+      const concreteMarginX = ringWidth - concreteClear - start - straight;
+      r.check(label + ' · otulina betonu wzdłużna', 'b_w − c_req − φ/2 − x_pocz − L', '≥', '0', concreteMarginX, 0, 'mm', source, 'Pręt mieści się w betonie z wymaganą otuliną, bez uwzględnienia hомутов.');
       const longitudinal = r.check(label + ' · obwiednia podłużna w wieńcu', 'b_w − c_nom − φ_str − φ/2 − x_pocz − L', '≥', '0', maxEnd - end, 0, 'mm', source, 'Prosty pręt mieści się wzdłuż wieńca.');
-      const vertical = r.check(label + ' · obwiednia pionowa w wieńcu', 'y − φ/2 ≥ c_nom + φ_str; y + φ/2 ≤ h_w − c_nom − φ_str', '≥', '0', verticalFits ? 0 : -1, 0, 'mm', source, 'Wymagana otulina betonu i odstęp od obrysu strzemion zachowane.');
-      const status = longitudinal === FAIL || vertical === FAIL ? FAIL : REVIEW;
+      const vertical = r.check(label + ' · otulina betonu pionowa', 'm_y = min(y − c_req − φ/2; h_w − c_req − φ/2 − y)', '≥', '0', concreteVerticalMargin, 0, 'mm', source, 'Pręt mieści się w betonie z wymaganą otuliną.');
+      const stirrupVertical = r.check(label + ' · obwiednia strzemion pionowa', 'm_y,strz = min(y − c_req − φ_str − φ/2; h_w − c_req − φ_str − φ/2 − y)', '≥', '0', stirrupVerticalMargin, 0, 'mm', source, 'Odstęp od założonej obwiedni strzemion zachowany; ich rzeczywiste położenie wymaga detalu.');
+      const status = longitudinal === FAIL || vertical === FAIL || stirrupVertical === FAIL || concreteMarginX < 0 ? FAIL : REVIEW;
+      if (start < 0 && status !== FAIL) r.step(label + ' · ciągłość przy początku poza wieńcem', 'x_pocz ≥ 0 albo sprawdzona ciągłość z płytą', n(start), null, 'mm', source, 'Długość poza wieńcem nie została zweryfikowana jako zakotwienie w płycie.', {status: REVIEW, conclusion:'Sprawdź zakotwienie odcinka przed licem wieńca i jego ciągłość z płytą.'});
       if (status === REVIEW) r.step(label + ' · kolizje ze strzemionami', 'odstęp od rzeczywistej klatki strzemion ≥ 0', 'brak położenia klatki i rozstawu strzemion', null, 'mm', source,
-        'Znana średnica strzemion nie określa ich rzeczywistego przebiegu ani położenia. Nie potwierdza braku kolizji.',
+        'Znana średnica strzemion nie określa ich rzeczywistego przebiegu ani położenia. Wykazana obwiednia jest założeniem, nie potwierdza braku kolizji.',
         {status: REVIEW, conclusion: 'Potwierdź przebieg i położenie strzemion na detalu.'});
       return { status, available: straight, pathModel };
     }
@@ -375,6 +387,18 @@
       const free = id === 'free';
       const edgeChecks = recorder();
       const drawings = recorder();
+      if (!free) {
+        if ([p.wall, p.ringWidth, p.wallOffset].every(known)) {
+          const overlap = Math.max(0, Math.min(p.ringWidth, p.wallOffset + p.wall) - Math.max(0, p.wallOffset));
+          edgeChecks.step('Geometryczne oparcie wieńca na ścianie', 'b_overlap > 0', n(overlap) + ' > 0', overlap, 'mm',
+            'Geometria przekroju', 'Dodatnie nakładanie ściany i wieńca istnieje; nośność oparcia wymaga osobnego sprawdzenia.',
+            {status: overlap > 0 ? PASS : FAIL, conclusion: overlap > 0 ? 'Nakładanie geometryczne istnieje; nośność oparcia wymaga osobnego sprawdzenia.' : 'Brak geometrycznego nakładania ściany i wieńca.'});
+          if (overlap > 0) edgeChecks.step('Szerokość geometrycznego nakładania', 'b_overlap = max(0; min(b_w; x_s+t_s) − max(0; x_s))',
+            'max(0; min(' + n(p.ringWidth) + '; ' + n(p.wallOffset) + '+' + n(p.wall) + ') − max(0; ' + n(p.wallOffset) + '))', overlap, 'mm',
+            'Geometria przekroju', 'x_s jest podpisanym położeniem ściany względem lica wieńca. To pole sprawdza samo nakładanie geometryczne.');
+        } else edgeChecks.step('Geometryczne oparcie wieńca na ścianie', 'b_overlap > 0', 'brak szerokości ściany, wieńca lub przesunięcia', null, 'mm',
+          'Geometria przekroju', 'Wymagane niezależne szerokości i podpisane przesunięcie.', {status: REVIEW, conclusion:'Uzupełnij geometrię, nośność oparcia nadal wymaga osobnego sprawdzenia.'});
+      }
       const layers = ['top', 'bottom'].map(key => {
         const top = key === 'top';
         const r = recorder();
@@ -488,7 +512,7 @@
       edgeChecks.step('Zakres oceny węzła', 'T_Ed = wartość z modelu', n(p.T), p.T, 'kN·m/m',
         free ? ec('9.3.1.4') : ec('9.3.1.2, 6.3'), text,
         { status: REVIEW, conclusion: text + ' Raport obejmuje lokalne kontrole, a nie pełny projekt konstrukcji.' });
-      return { id, layers, geometry: drawings.entries, checks: edgeChecks.entries, status: mergeStatus([REVIEW, ...(!free && p.simple ? [spanGeometry] : []), ...layers.map(layer => layer.status)]) };
+      return { id, layers, geometry: drawings.entries, checks: edgeChecks.entries, status: mergeStatus([REVIEW, ...(!free && p.simple ? [spanGeometry] : []), ...edgeChecks.entries.map(item => item.status).filter(Boolean), ...layers.map(layer => layer.status)]) };
     });
     return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, edges };
   }

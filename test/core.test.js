@@ -135,13 +135,26 @@ test('straight anchorage checks concrete envelope and leaves stirrup clashes con
   let result=calc();
   assert.equal(result.status,FAIL);
   assert.equal(result.pathModel.longitudinalFits,false);
-  close(result.pathModel.clear,25+8+6);
+  close(result.pathModel.stirrupClear,25+8+6);
   path.straight=200;
+  path.centerY=20;
   result=calc();
-  assert.equal(result.status,REVIEW);
+  assert.equal(result.status,FAIL);
+  assert.equal(result.pathModel,null);
+  p.ringWidth=400;
+  path.straight=300;
+  path.centerY=150;
+  result=calc();
   assert.equal(result.pathModel.longitudinalFits,true);
   assert.equal(result.pathModel.verticalFits,true);
-  assert.equal(result.pathModel.end,200);
+  assert.equal(result.pathModel.end,300);
+  assert.equal(result.status,REVIEW);
+  p.ringWidth=361;
+  path.straight=322;
+  result=calc();
+  assert.equal(result.pathModel.longitudinalFits,true);
+  close(result.pathModel.end+result.pathModel.stirrupClear,p.ringWidth);
+  assert.equal(result.status,REVIEW);
   path.centerY=20;
   result=calc();
   assert.equal(result.status,FAIL);
@@ -259,4 +272,26 @@ test('editable reinforcement geometry dimensions accept values and reject invali
   const positioned=input();
   positioned.geometry.free.top.basic={startOffset:125};
   assert.deepEqual(calculate(positioned).errors,undefined);
+});
+
+test('straight anchorage length is checked before unknown geometric data', () => {
+  const p=input({ringWidth:null,ringHeight:null,stirrupDiameter:null});
+  p.geometry.free.bottom.basic={shape:'straight',startOffset:null,straight:100,centerY:null};
+  const result=calculate(p).edges[0].layers[1].detail[0];
+  assert.equal(result.status,FAIL);
+});
+
+test('support wall overlap uses signed offset and is separate from bearing capacity', () => {
+  const p=scenario(fixture.supported_edge_scenarios[0]);
+  Object.assign(p,{wall:300,ringWidth:250,wallOffset:-25});
+  let edge=calculate(p).edges[0];
+  const overlap=edge.checks.find(item=>item.title==='Geometryczne oparcie wieńca na ścianie');
+  assert.equal(overlap.status,PASS);
+  assert.match(overlap.conclusion,/nośność oparcia wymaga osobnego sprawdzenia/);
+  p.wallOffset=300;
+  edge=calculate(p).edges[0];
+  assert.equal(edge.checks.find(item=>item.title==='Geometryczne oparcie wieńca na ścianie').status,FAIL);
+  p.wallOffset=null;
+  edge=calculate(p).edges[0];
+  assert.equal(edge.checks.find(item=>item.title==='Geometryczne oparcie wieńca na ścianie').status,REVIEW);
 });
