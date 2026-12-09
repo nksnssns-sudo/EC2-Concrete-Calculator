@@ -206,13 +206,13 @@
     let status = REVIEW;
     if (singleDiameter) {
       const bar = layer.bars[0];
-      const count = r.step(bar.type + ' · liczba prętów na metr', 'n = 1000/s',
+      const count = r.step(bar.type + ' Ø' + bar.phi + ' · liczba prętów na metr', 'n = 1000/s',
         '1000/' + n(bar.spacing), density(bar.spacing), 'szt./m', ec('8.4.3'),
         's — rozstaw prętów [mm]; n jest gęstością prętów w paśmie 1 m.');
-      const forcePerBar = r.step(bar.type + ' · siła w pojedynczym pręcie', 'F_1 = F/n',
+      const forcePerBar = r.step(bar.type + ' Ø' + bar.phi + ' · siła w pojedynczym pręcie', 'F_1 = F/n',
         n(force) + ' / ' + n(count), force / count, 'N', ec('8.4.3'),
         'F [N/m] i n [szt./m]; wynik N/pręt.');
-      const stress = r.step(bar.type + ' · naprężenie w pojedynczym pręcie', 'σ_sd = F_1/A_φ',
+      const stress = r.step(bar.type + ' Ø' + bar.phi + ' · naprężenie w pojedynczym pręcie', 'σ_sd = F_1/A_φ',
         n(forcePerBar) + ' / (π × ' + n(bar.phi) + '²/4)', forcePerBar / area(bar.phi), 'MPa', ec('8.4.3'),
         'F_1 [N/pręt]; A_φ = πφ²/4 [mm²].');
       sigma = stress;
@@ -224,11 +224,12 @@
       status = r.check('Granica plastyczności', 'f_yd', '≥', 'σ_sd', m.fyd, sigma, 'MPa', ec('8.4.3'), 'Naprężenie mieści się w granicy obliczeniowej.');
     }
     const alpha = p.alphas.reduce((prod, a) => prod * a, 1);
+    const singleCount = singleDiameter ? density(layer.bars[0].spacing) : null;
     const bars = layer.bars.map(bar => {
       const name = bar.type + ' Ø' + bar.phi;
       const eta2 = Math.min(1, (132 - bar.phi) / 100);
-      const count = r.step(name + ' · gęstość', 'n = 1000/s', '1000/' + n(bar.spacing), density(bar.spacing), 'szt./m', source, 'Gęstość rozliczeniowa, s [mm].');
-      const F1 = singleDiameter ? force / count : r.step(name + ' · siła w pręcie', 'F_1,i = σ_sd A_φ,i', n(sigma) + ' × π × ' + n(bar.phi) + '²/4', sigma * area(bar.phi), 'N', source, 'A_φ,i = πφ_i²/4 [mm²]; zgodność odkształceń przyjęta jawnie.');
+      const count = singleDiameter ? singleCount : r.step(name + ' · liczba prętów na metr', 'n = 1000/s', '1000/' + n(bar.spacing), density(bar.spacing), 'szt./m', ec('8.4.3'), 's — rozstaw prętów [mm]; n jest gęstością prętów w paśmie 1 m.');
+      const F1 = singleDiameter ? force / singleCount : r.step(name + ' · siła w pręcie', 'F_1,i = σ_sd A_φ,i', n(sigma) + ' × π × ' + n(bar.phi) + '²/4', sigma * area(bar.phi), 'N', source, 'A_φ,i = πφ_i²/4 [mm²]; zgodność odkształceń przyjęta jawnie.');
       const fbd = r.step(name + ' · przyczepność', 'f_bd = 2,25 η₁ η₂ f_ctd',
         '2,25 × ' + n(p.eta1) + ' × ' + n(eta2) + ' × ' + n(m.fctd), 2.25 * p.eta1 * eta2 * m.fctd, 'MPa', source,
         'η₁ — warunki przyczepności; η₂ = min(1; (132 − φ)/100).');

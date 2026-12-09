@@ -42,17 +42,26 @@
         title(edge) + ' · ' + edge.status + '</strong></p>').join('');
   }
 
+  function tocLinks(entries, prefix) {
+    return '<ul>' + entries.map((item,index) => '<li><a href="#r' + prefix + '.' + (index+1) + '">' + prefix + '.' + (index+1) + ' ' + esc(item.title) + '</a></li>').join('') + '</ul>';
+  }
+
   function html(result, live = false) {
     const p = result.input;
     function section(id, body) {
       const [, name] = sections.find(s => s[0] === id);
       return '<section id="r' + id + '"><h2>' + id + ' ' + name + '</h2>' + body + '</section>';
     }
-    const edgeSections = result.edges.map(edge => {
+    const toc = result.edges.map(edge => {
       const id = edge.id === 'free' ? '3' : '4';
-      return section(id, edge.layers.map((layer,i) => '<h3 id="r'+id+'.'+(i+1)+'">'+id+'.'+(i+1)+' Zbrojenie ' +
-        layerName(layer.key).toLowerCase() + '</h3>' + operations(layer.entries,id+'.'+(i+1))).join('') +
-        '<h3 id="r'+id+'.3">'+id+'.3 Geometria i zakres kontroli</h3>' + operations([...edge.geometry,...edge.checks], id+'.3'));
+      return '<li><a href="#r'+id+'">'+id+' '+(id==='3'?'Krawędź swobodna':'Podpora skrajna')+'</a><ul>' + edge.layers.map((layer,i) => {
+        const prefix=id+'.'+(i+1), name=layerName(layer.key).toLowerCase();
+        return '<li><a href="#r'+prefix+'">'+prefix+' Zbrojenie '+name+'</a>'+tocLinks(layer.entries,prefix)+'</li>';
+      }).join('')+'<li><a href="#r'+id+'.3">'+id+'.3 Geometria i zakres kontroli</a>'+tocLinks([...edge.geometry,...edge.checks],id+'.3')+'</li></ul></li>';
+    }).join('');
+    const edgeSections = result.edges.map(edge => {
+      const id=edge.id==='free'?'3':'4';
+      return section(id, edge.layers.map((layer,i) => '<h3 id="r'+id+'.'+(i+1)+'">'+id+'.'+(i+1)+' Zbrojenie '+layerName(layer.key).toLowerCase()+'</h3>'+operations(layer.entries,id+'.'+(i+1))).join('')+'<h3 id="r'+id+'.3">'+id+'.3 Geometria i zakres kontroli</h3>'+operations([...edge.geometry,...edge.checks],id+'.3'));
     }).join('');
     return '<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>Raport · Kalkulator EC2</title><style>' + reportCss + '</style><body><main><h1>Obliczenia krawędzi płyty</h1>' +
@@ -64,8 +73,7 @@
       edgeSections + section('5',summary(result) + svg(result)) +
       section('6',result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
         '<p>Wyniki odnoszą się do wskazanych lokalnych modeli. Przed zastosowaniem sprawdź obciążenia, SGU, ścinanie, skręcanie i detal na podstawie projektu.</p>') +
-      section('7','<ul>'+sections.filter(([id]) => !['3','4'].includes(id) || result.edges.some(e => (e.id === 'free' ? '3' : '4') === id))
-        .map(([id,name]) => '<li><a href="#r'+id+'">'+id+' '+name+'</a></li>').join('')+'</ul>') +
+      section('7','<ul>'+sections.filter(([id])=>!['3','4','7','8'].includes(id)).map(([id,name])=>'<li><a href="#r'+id+'">'+id+' '+name+'</a>'+ (id==='2'?tocLinks(result.common,'2'):'')+'</li>').join('')+toc+'</ul>') +
       section('8','<ul>'+sources.map(([name,url])=>'<li><a href="'+url+'">'+name+'</a></li>').join('')+'</ul>') +
       '</main></body></html>';
   }

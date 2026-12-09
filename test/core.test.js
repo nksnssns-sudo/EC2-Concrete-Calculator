@@ -205,3 +205,35 @@ test('single diameter reports count, per-bar force, stress and anchorage in revi
   assert.match(operations[forceIndex].unit, /N$/);
   assert.equal(operations[stressIndex].unit,'MPa');
 });
+
+test('nested table of contents links every operation for both and single-edge reports', () => {
+  global.EC2 = require('../src/core');
+  require('../src/drawing');
+  require('../src/report');
+  for (const edges of [['free','support'],['free'],['support']]) {
+    const result = calculate(input({edges}));
+    const report = global.EC2Report.html(result);
+    const ids = [...report.matchAll(/\sid="([^"]+)"/g)].map(match=>match[1]);
+    assert.equal(new Set(ids).size,ids.length);
+    const links = [...report.matchAll(/href="#([^"]+)"/g)].map(match=>match[1]);
+    for (const edge of result.edges) {
+      const section = edge.id==='free'?'3':'4';
+      for (let i=0;i<edge.layers.length;i++) {
+        const prefix=section+'.'+(i+1);
+        assert.ok(links.includes('r'+prefix));
+        edge.layers[i].entries.forEach((item,index)=>{
+          const destination='r'+prefix+'.'+(index+1);
+          assert.ok(ids.includes(destination),item.title);
+          assert.ok(links.includes(destination),item.title);
+        });
+      }
+      [...edge.geometry,...edge.checks].forEach((item,index)=>{
+        const destination='r'+section+'.3.'+(index+1);
+        assert.ok(ids.includes(destination),item.title);
+        assert.ok(links.includes(destination),item.title);
+      });
+    }
+    for(const link of links) assert.ok(ids.includes(link),link);
+    assert.ok(report.indexOf('id="r7"')<report.indexOf('id="r8"'));
+  }
+});
