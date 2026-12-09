@@ -1,0 +1,445 @@
+(function (root) {
+  'use strict';
+  const PASS = 'SPEŁNIA', FAIL = 'NIE SPEŁNIA', REVIEW = 'DO SPRAWDZENIA', NA = 'NIE DOTYCZY';
+  const known = Number.isFinite;
+  const area = phi => Math.PI * phi ** 2 / 4;
+  const density = spacing => 1000 / spacing;
+  const steelArea = bar => density(bar.spacing) * area(bar.phi);
+  const number = value => known(value) ? new Intl.NumberFormat('pl-PL', { maximumSignificantDigits: 9, useGrouping: false }).format(value) : 'brak danych';
+  const ec = clause => 'EN 1992-1-1:2004, ' + clause;
+  const defaults = {
+    edges: ['free', 'support'], mode: 'actions', annex: '', direction: 'X', concrete: 'C25/30', steel: 'B500',
+    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, cover: 25, ln: null, leff: null, otherSupport: null,
+    fck: 25, fctm: 2.6, fctk: 1.8, fyk: 500, Es: 200000, gc: 1.5, gs: 1.15, acc: 1, act: 1,
+    eta1: 1, alphas: [1, 1, 1, 1, 1], aggregate: 16, round: 10, unify: true,
+    top: { phi: 8, spacing: 400, axis: null, present: true },
+    bottom: { phi: 12, spacing: 200, axis: null, present: true },
+    diameters: [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 28, 32],
+    kA: 0.5, kM: 0.25, freeModel: false, partial: false, reduction: false,
+    simple: false, reference: false, udl: false, fullSteel: false, spanAreaProxy: false,
+    noShearSteel: false, sameStress: false, useBlockZ: false, peak: true,
+    Mspan: null, Msupport: null, V: null, N: null, T: null, spanArea: null,
+    FfreeTop: null, FfreeBottom: null, FsupportTop: null, zTop: null, zBottom: null,
+    dTop: null, dMin: null, shift: null, extension: null, transverse: '',
+    geometry: {
+      free: { top: {}, bottom: {} },
+      support: { top: {}, bottom: {} }
+    }
+  };
+
+  function validation(p) {
+    const errors = [];
+    const check = (condition, label) => { if (!condition) errors.push(label); };
+    check(Array.isArray(p.edges) && p.edges.length && p.edges.every(x => ['free', 'support'].includes(x)) &&
+      new Set(p.edges).size === p.edges.length, 'Wybierz rodzaj krawędzi.');
+    check(['actions', 'resistance'].includes(p.mode), 'Nieznany tryb obliczeń.');
+    check(p.b === 1000, 'Obsługiwane jest pasmo b = 1000 mm.');
+    for (const key of ['h', 'cover', 'fck', 'fctm', 'fctk', 'fyk', 'Es', 'gc', 'gs', 'acc', 'act', 'round', 'aggregate']) {
+      check(known(p[key]) && p[key] > 0, key + ' musi być dodatnie.');
+    }
+    check(p.fck <= 50 && p.fck >= 12 && p.fctk <= p.fctm && p.fctm < p.fck &&
+      p.gc >= 1 && p.gs >= 1 && p.acc <= 1 && p.act <= 1 && p.fyk >= 400 && p.fyk <= 600,
+      'Parametry poza zakresem modelu C12–C50, stali 400–600 MPa lub współczynników materiałowych.');
+    check(p.h > 2 * p.cover, 'Sprawdź otulinę względem grubości płyty.');
+    check([0.7, 1].includes(p.eta1), 'η₁ musi wynosić 0,7 lub 1.');
+    check(Array.isArray(p.alphas) && p.alphas.length === 5 &&
+      p.alphas.every(a => known(a) && a >= 0.7 && a <= 1) &&
+      [0.7, 1].includes(p.alphas[0]) && [0.7, 1].includes(p.alphas[3]) &&
+      p.alphas[1] * p.alphas[2] * p.alphas[4] >= 0.7,
+      'Sprawdź α wg tab. 8.2, w tym α₂α₃α₅ ≥ 0,7.');
+    check(known(p.kA) && p.kA > 0 && p.kA <= 1, 'kA musi należeć do (0, 1].');
+    check(p.kM === 0.25 || (p.kM === 0.15 && p.reduction), 'kM = 0,15 wymaga potwierdzenia dopuszczalności.');
+    for (const key of ['Mspan', 'FfreeTop', 'FfreeBottom', 'FsupportTop', 'spanArea', 'extension']) {
+      check(p[key] === null || (known(p[key]) && p[key] >= 0), key + ' musi być nieujemne lub puste.');
+    }
+    for (const key of ['Msupport', 'V', 'N', 'T']) check(p[key] === null || known(p[key]), 'Nieprawidłowe ' + key + '.');
+    for (const key of ['ln', 'leff', 'otherSupport', 'ringWidth', 'ringHeight', 'wall', 'dTop', 'dMin', 'zTop', 'zBottom', 'shift']) {
+      check(p[key] === null || (known(p[key]) && p[key] > 0), key + ' musi być dodatnie lub puste.');
+    }
+    for (const key of ['dTop', 'dMin', 'zTop', 'zBottom']) check(p[key] === null || p[key] < p.h - p.cover, key + ' poza przekrojem.');
+    check(p.ln === null || p.leff === null || p.leff >= p.ln, 'l_eff nie może być mniejsze od l_n.');
+    for (const name of ['top', 'bottom']) {
+      const bar = p[name];
+      check(bar && known(bar.phi) && bar.phi > 0 && bar.phi <= 40 &&
+        known(bar.spacing) && bar.spacing > bar.phi && bar.spacing <= 10000 &&
+        (bar.axis === null || (known(bar.axis) && bar.axis >= p.cover + bar.phi / 2)) &&
+        (bar.axis ?? p.cover + bar.phi / 2) + bar.phi / 2 + p.cover < p.h, 'Sprawdź położenie, Ø i rozstaw ' + name + '.');
+    }
+    if (!errors.length) {
+      const offset = bar => bar.axis ?? p.cover + bar.phi / 2;
+      check(p.h - offset(p.top) - offset(p.bottom) - (p.top.phi + p.bottom.phi) / 2 >=
+        Math.max(20, p.aggregate + 5, p.top.phi, p.bottom.phi), 'Za mały prześwit między warstwami.');
+    }
+    check(Array.isArray(p.diameters) && p.diameters.every(x => known(x) && x >= 6 && x <= 40), 'Nieprawidłowa lista średnic.');
+    return errors;
+  }
+
+  function recorder() {
+    const entries = [];
+    function step(title, formula, substitution, value, unit, source, symbols, options = {}) {
+      entries.push({ title, formula, substitution, value, unit, source, symbols, ...options });
+      return value;
+    }
+    function check(title, left, op, right, a, b, unit, source, conclusion, symbols = '') {
+      const valid = known(a) && known(b);
+      const pass = valid && (op === '≥' ? a >= b : Math.abs(a - b) <= 1e-10 * Math.max(1, Math.abs(b)));
+      const status = valid ? (pass ? PASS : FAIL) : REVIEW;
+      const relation = !valid ? '↔' : pass ? op : op === '≥' ? '<' : '≠';
+      step(title, left + ' ' + op + ' ' + right, number(a) + ' ' + relation + ' ' + number(b), null,
+        unit, source, symbols || left + ' i ' + right + ' w jednostkach porównania.', {
+          status, conclusion: pass ? conclusion : valid ? 'Warunek niespełniony. Skoryguj dane lub detal.' : 'Uzupełnij dane do porównania.'
+        });
+      return status;
+    }
+    return { entries, step, check };
+  }
+
+  const n = number;
+  function materials(p, r) {
+    const fcd = r.step('Wytrzymałość betonu na ściskanie', 'f_cd = α_cc f_ck / γ_c', n(p.acc) + ' × ' + n(p.fck) + ' / ' + n(p.gc),
+      p.acc * p.fck / p.gc, 'MPa', ec('3.1.6 (3.15)'), 'f_ck — wytrzymałość charakterystyczna [MPa]; α_cc, γ_c — dane załącznika lub nadpisania.');
+    const fctd = r.step('Wytrzymałość betonu na rozciąganie', 'f_ctd = α_ct f_ctk,0.05 / γ_c',
+      n(p.act) + ' × ' + n(p.fctk) + ' / ' + n(p.gc), p.act * p.fctk / p.gc, 'MPa',
+      ec('3.1.6 (3.16)'), 'f_ctk,0.05 — kwantyl 5% [MPa]; α_ct, γ_c — bezwymiarowe.');
+    const fyd = r.step('Granica plastyczności stali', 'f_yd = f_yk / γ_s', n(p.fyk) + ' / ' + n(p.gs),
+      p.fyk / p.gs, 'MPa', ec('3.2.7 i 2.4.2.4'), 'f_yk — granica charakterystyczna [MPa]; γ_s — współczynnik częściowy.');
+    return { fcd, fctd, fyd };
+  }
+
+  function bending(p, m, d, input, inverse, r) {
+    const source = ec('3.1.7 (3.19)–(3.22), 6.1');
+    const { fcd, fyd } = m;
+    const mu = inverse ? input / (p.b * d ** 2 * fcd) : null;
+    if (inverse) r.step('Moment względny', 'μ = |M| / (b d² f_cd)',
+      n(input) + ' / (' + n(p.b) + ' × ' + n(d) + '² × ' + n(fcd) + ')', mu, '', source,
+      'M [N·mm/m], b i d [mm]; d jest przyjętą wysokością użyteczną.');
+    const x = inverse ? d * (2 * mu / (1 + Math.sqrt(1 - 2 * mu))) / 0.8 : input * fyd / (0.8 * p.b * fcd);
+    const limit = d * 0.0035 / (0.0035 + fyd / p.Es);
+    r.step('Oś obojętna', inverse ? 'x = d (1 − √(1 − 2μ)) / λ' : 'x = A_s f_yd / (η λ b f_cd)',
+      inverse ? n(d) + ' × (1 − √(1 − 2 × ' + n(mu) + ')) / 0,8' : n(input) + ' × ' + n(fyd) + ' / (1 × 0,8 × ' + n(p.b) + ' × ' + n(fcd) + ')',
+      known(x) ? x : null, 'mm', source, 'η = 1, λ = 0,8 dla f_ck ≤ 50 MPa.');
+    r.step('Granica modelu z uplastycznieniem', 'x_lim = d ε_cu3 / (ε_cu3 + f_yd / E_s)',
+      n(d) + ' × 0,0035 / (0,0035 + ' + n(fyd) + ' / ' + n(p.Es) + ')', limit, 'mm',
+      source, 'ε_cu3 = 3,5‰; E_s [MPa]. Ograniczenia redystrybucji sprawdza się osobno.');
+    if (!known(x)) {
+      r.step('Dziedzina modelu zginania', '1 − 2μ ≥ 0', n(1 - 2 * mu) + ' < 0', null, '', source,
+        'Pierwiastek musi być rzeczywisty.', { status: FAIL, conclusion: 'Zmień przekrój lub model zginania.' });
+      return null;
+    }
+    if (r.check('Zgodność odkształceń', 'x_lim', '≥', 'x', limit, x, 'mm', source,
+      'Można użyć modelu jednokrotnie zbrojonego w zakresie tej kontroli.') !== PASS) return null;
+    const z = r.step('Ramię sił wewnętrznych', 'z = d − λ x/2', n(d) + ' − 0,8 × ' + n(x) + '/2', d - 0.4 * x,
+      'mm', source, 'd i x [mm]. Blok ULS nie jest analizą naprężeń sprężystych.');
+    const result = inverse ? input / (z * fyd) : input * fyd * z;
+    r.step(inverse ? 'Pole z momentu' : 'Nośność przekroju przęsłowego', inverse ? 'A_s,M = |M|/(z f_yd)' : 'M_Rd = A_s f_yd z',
+      inverse ? n(input) + '/(' + n(z) + ' × ' + n(fyd) + ')' : n(input) + ' × ' + n(fyd) + ' × ' + n(z),
+      result, inverse ? 'mm²/m' : 'N·mm/m', source, 'Pole i moment odniesione do pasma 1 m.');
+    return { x, z, result };
+  }
+
+  function layout(p, bar, req, r) {
+    const existing = bar.present ? steelArea(bar) : 0;
+    const s = bar.spacing, phi = bar.phi;
+    const source = ec('8.2(2), 9.3.1.1(3)');
+    r.step('Pole prętów podstawowych w przekroju', 'A_s,istn = (1000/s) πφ²/4',
+      bar.present ? '1000/' + n(s) + ' × π × ' + n(phi) + '²/4' : '0 (pręty nieobecne)',
+      existing, 'mm²/m', source, 's i φ [mm]; pole geometryczne przed sprawdzeniem zakotwienia.');
+    const gap = (other, spacing) => spacing - (phi + other) / 2;
+    const clearMin = other => Math.max(20, p.aggregate + 5, phi, other);
+    const maxSpacing = p.peak ? Math.min(2 * p.h, 250) : Math.min(3 * p.h, 400);
+    r.step('Maksymalny rozstaw prętów głównych', p.peak ? 's_lim = min(2h; 250)' : 's_lim = min(3h; 400)',
+      'min(' + (p.peak ? '2' : '3') + ' × ' + n(p.h) + '; ' + (p.peak ? '250' : '400') + ')', maxSpacing, 'mm',
+      source, 'h [mm]; zalecane wartości EC2, potwierdzić załącznik krajowy.');
+    const delta = req === null ? null : Math.max(0, req - existing);
+    if (delta !== null) r.step('Niedobór pola', 'ΔA_s = max(0; A_s,req − A_s,istn)',
+      'max(0; ' + n(req) + ' − ' + n(existing) + ')', delta, 'mm²/m', 'Bilans pola', 'Pola w mm²/m.');
+    const attempts = [];
+    const chosen = bar.present && delta > 0 ? [...new Set(p.diameters)].sort((a, b) => a - b).filter(x => x >= phi).find(candidate => {
+      const smax = 1000 * area(candidate) / delta;
+      const clear = gap(candidate, s / 2);
+      const opposite = bar === p.top ? p.bottom : p.top;
+      const axis = bar.axis ?? p.cover + candidate / 2;
+      const otherAxis = opposite.axis ?? p.cover + opposite.phi / 2;
+      const vertical = p.h - axis - otherAxis - (candidate + opposite.phi) / 2;
+      const minimumAxis = p.cover + candidate / 2;
+      const minimumVertical = Math.max(20, p.aggregate + 5, candidate, opposite.phi);
+      const fits = axis >= minimumAxis && vertical >= minimumVertical;
+      r.check('Otulina kandydata Ø' + candidate, 'y_dod', '≥', 'c_nom + φ_dod/2', axis, minimumAxis,
+        'mm', source, 'Oś kandydata zachowuje nominalną otulinę.');
+      r.check('Prześwit pionowy dla Ø' + candidate, 'a_v', '≥', 'a_min', vertical, minimumVertical,
+        'mm', source, 'Prześwit względem przeciwległej warstwy jest wystarczający.');
+      attempts.push({ phi: candidate, smax, clear, fits });
+      r.step('Kandydat dodatkowy Ø' + candidate, 's_dod,max = 1000 πφ_dod²/(4 ΔA_s)',
+        '1000 × π × ' + n(candidate) + '²/(4 × ' + n(delta) + ')', smax, 'mm',
+        'Bilans pola', 'ΔA_s [mm²/m]; jeden pręt w połowie rozstawu podstawowego.');
+      const spacing = r.check('Rozstaw kandydata Ø' + candidate, 's_dod,max', '≥', 's_dod', smax, s, 'mm', source, 'Kandydat zapewnia pole.');
+      const clearance = r.check('Prześwit kandydata Ø' + candidate, 'a', '≥', 'a_min', clear, clearMin(candidate), 'mm', source, 'Prześwit poziomy jest wystarczający.');
+      const pitch = r.check('Rozstaw wynikowy dla Ø' + candidate, 's_lim', '≥', 's/2', maxSpacing, s / 2, 'mm', source, 'Rozstaw wynikowy jest dopuszczalny.');
+      return spacing === PASS && clearance === PASS && pitch === PASS && fits;
+    }) : undefined;
+    const bars = bar.present ? [{ ...bar, type: 'podstawowe' }] : [];
+    if (chosen) bars.push({ phi: chosen, spacing: s, type: 'dodatkowe' });
+    const provided = bars.reduce((sum, item) => sum + steelArea(item), 0);
+    const pitch = !bar.present ? null : chosen ? s / 2 : s;
+    r.step('Pole ułożone', 'A_s,prov = Σ (1000/s_i) A_φ,i',
+      bars.length ? bars.map(item => '1000/' + n(item.spacing) + ' × π × ' + n(item.phi) + '²/4').join(' + ') : '0',
+      provided, 'mm²/m', 'Bilans pola', 'Pole geometryczne. Udział prętów wymaga przeniesienia siły i zakotwienia.',
+      { conclusion: chosen ? 'Ze względów wykonawczych pręty dodatkowe rozmieszczono w połowie rozstawu prętów podstawowych. Takie rozwiązanie zapewnia równomierny rozstaw zbrojenia i ułatwia jego montaż na budowie.' : delta === 0 ? 'Dodatkowe pręty ze względu na pole nie są potrzebne.' : 'Sprawdź inną rozkładkę lub uzupełnij dane.' });
+    const checks = [r.check('Sprawdzenie pola', 'A_s,prov', '≥', 'A_s,req', provided, req, 'mm²/m', source, 'Ułożone pole spełnia lokalny warunek pola.')];
+    if (pitch !== null) checks.push(
+      r.check('Sprawdzenie rozstawu', 's_lim', '≥', 's_prov', maxSpacing, pitch, 'mm', source, 'Lokalny warunek rozstawu spełniony.'),
+      r.check('Sprawdzenie odległości w świetle', 'a', '≥', 'a_min', gap(chosen || phi, pitch), clearMin(chosen || phi), 'mm', source, 'Prześwit w warstwie wystarczający.')
+    );
+    return { existing, req, delta, attempts, chosen: chosen ?? null, bars, provided, pitch, checks };
+  }
+
+  function anchorage(p, m, layer, force, r) {
+    if (!known(force) || force < 0 || !layer.provided || (layer.bars.length > 1 && !p.sameStress)) {
+      r.step('Rozdział siły na pręty', 'σ_sd = F/A_s,prov', '—', null, 'MPa', ec('8.4.3'),
+        'Wymagana nieujemna siła rozciągająca, czynne pręty i uzasadnienie zgodności odkształceń.',
+        { status: REVIEW, conclusion: 'Ustal siłę lub zgodność odkształceń w przekroju początku zakotwienia.' });
+      return { bars: [], sigma: null, status: REVIEW };
+    }
+    const source = ec('8.4.2–8.4.4 (8.2)–(8.6), tab. 8.2');
+    const sigma = r.step('Naprężenie wspólne w warstwie', 'σ_sd = F/A_s,prov', n(force) + '/' + n(layer.provided),
+      force / layer.provided, 'MPa', source, 'F [N/m]; rozdział proporcjonalny do pól na tym samym poziomie.');
+    const status = r.check('Granica plastyczności', 'f_yd', '≥', 'σ_sd', m.fyd, sigma, 'MPa', source, 'Naprężenie mieści się w granicy obliczeniowej.');
+    const alpha = p.alphas.reduce((prod, a) => prod * a, 1);
+    const bars = layer.bars.map(bar => {
+      const name = bar.type + ' Ø' + bar.phi;
+      const eta2 = Math.min(1, (132 - bar.phi) / 100);
+      const count = r.step(name + ' · gęstość', 'n = 1000/s', '1000/' + n(bar.spacing), density(bar.spacing), 'szt./m', source, 'Gęstość rozliczeniowa, s [mm].');
+      const F1 = r.step(name + ' · siła w pręcie', 'F_1 = σ_sd A_φ', n(sigma) + ' × π × ' + n(bar.phi) + '²/4', sigma * area(bar.phi), 'N', source, 'A_φ = πφ²/4 [mm²].');
+      const fbd = r.step(name + ' · przyczepność', 'f_bd = 2,25 η₁ η₂ f_ctd',
+        '2,25 × ' + n(p.eta1) + ' × ' + n(eta2) + ' × ' + n(m.fctd), 2.25 * p.eta1 * eta2 * m.fctd, 'MPa', source,
+        'η₁ — warunki przyczepności; η₂ = min(1; (132 − φ)/100).');
+      const basic = r.step(name + ' · długość podstawowa', 'l_b,rqd = φ σ_sd / (4 f_bd)',
+        n(bar.phi) + ' × ' + n(sigma) + ' / (4 × ' + n(fbd) + ')', bar.phi * sigma / (4 * fbd), 'mm', source, 'φ [mm]; σ_sd i f_bd [MPa].');
+      const min = r.step(name + ' · długość minimalna', 'l_b,min = max(0,3 l_b,rqd; 10φ; 100)',
+        'max(0,3 × ' + n(basic) + '; 10 × ' + n(bar.phi) + '; 100)', Math.max(0.3 * basic, 10 * bar.phi, 100),
+        'mm', source, 'Zakotwienie prętów rozciąganych; wszystkie długości w mm.');
+      const multiplied = r.step(name + ' · długość ze współczynnikami', 'l_b,obl = (α₁ α₂ α₃ α₄ α₅) l_b,rqd',
+        p.alphas.map(n).join(' × ') + ' × ' + n(basic), alpha * basic, 'mm', source,
+        'α₁ — kształt, α₂ — otulina, α₃ — zbrojenie poprzeczne, α₄ — pręty poprzeczne spawane, α₅ — docisk. Redukcje podlegają weryfikacji detalu.');
+      const governing = Math.max(min, multiplied);
+      r.step(name + ' · długość wymagana', 'l_bd = max(l_b,obl; l_b,min)', 'max(' + n(multiplied) + '; ' + n(min) + ')',
+        governing, 'mm', source, 'Porównanie l_b,obl ' + (multiplied >= min ? '≥' : '<') + ' l_b,min odpowiada ' +
+        n(multiplied) + (multiplied >= min ? ' ≥ ' : ' < ') + n(min) + ' mm.');
+      const rounded = r.step(name + ' · długość przyjęta', 'l_bd,przyj = q ⌈l_bd/q⌉',
+        n(p.round) + ' × ⌈' + n(governing) + '/' + n(p.round) + '⌉', Math.ceil(governing / p.round) * p.round, 'mm',
+        'Decyzja wykonawcza', 'q [mm] — krok zaokrąglenia w górę.');
+      return { ...bar, count, F1, fbd, basic, min, governing, rounded };
+    });
+    r.check('Zachowanie siły w warstwie', 'Σ n_i F_1,i', '=', 'F', bars.reduce((sum, b) => sum + b.count * b.F1, 0), force,
+      'N/m', 'Równowaga sił', 'Suma sił wszystkich rodzin prętów odpowiada sile warstwy.');
+    const unified = Math.max(...bars.map(b => b.rounded));
+    if (p.unify && bars.length > 1) r.step('Ujednolicenie długości w warstwie', 'l_bd,wsp = max(l_bd,i)',
+      'max(' + bars.map(b => n(b.rounded)).join('; ') + ')', unified, 'mm', 'Decyzja wykonawcza',
+      'Większa średnica przy takim samym naprężeniu i przyczepności zwiększa długość podstawową. Wspólna długość ułatwia montaż.');
+    return { sigma, bars: bars.map(b => ({ ...b, adopted: p.unify ? unified : b.rounded })), status };
+  }
+
+  function geometry(p, detail, bar, force, r) {
+    const source = ec('8.2, 8.3 (8.1), 8.4.4 i 4.4.1');
+    const label = bar.type + ' Ø' + bar.phi;
+    const { straight, tail, mandrel, coverRequired, coverActual, ab, envelope } = detail || {};
+    const bent = detail?.shape === 'bend90';
+    if (!known(straight) || straight < 0 || !['straight', 'bend90'].includes(detail?.shape) ||
+      (bent && (!known(tail) || tail < 0 || !known(mandrel) || mandrel <= 0))) {
+      r.check(label + ' · dostępna długość od początku zakotwienia', 'l_dost', '≥', 'l_bd,przyj', null, bar.adopted, 'mm', source);
+      return { status: REVIEW, available: null };
+    }
+    const arc = bent ? Math.PI * (mandrel + bar.phi) / 4 : 0;
+    const available = r.step(label + ' · długość osi od początku zakotwienia', bent ? 'l_dost = L₁ + π(D + φ)/4 + L₂' : 'l_dost = L₁',
+      bent ? n(straight) + ' + π(' + n(mandrel) + ' + ' + n(bar.phi) + ')/4 + ' + n(tail) : n(straight),
+      straight + arc + (bent ? tail : 0), 'mm', source, 'L₁, L₂ — odcinki proste po osi, D — średnica trzpienia, łuk 90°.');
+    const checks = [
+      r.check(label + ' · długość po osi', 'l_dost', '≥', 'l_bd,przyj', available, bar.adopted, 'mm', source, 'Długość po osi wystarcza.'),
+      r.check(label + ' · otulina', 'c_rzecz', '≥', 'c_wym', coverActual, known(coverRequired) ? Math.max(p.cover, coverRequired) : null,
+        'mm', source, 'Otulina na całej trasie spełnia podany warunek.')
+    ];
+    if (bent) {
+      const minSteel = (bar.phi <= 16 ? 4 : 7) * bar.phi;
+      r.step(label + ' · trzpień ze względu na stal', 'D_s = k φ', (bar.phi <= 16 ? '4' : '7') + ' × ' + n(bar.phi),
+        minSteel, 'mm', source, 'Tablica 8.1N dla prętów niespawanych.');
+      const fb = known(detail.forceAtBend) && detail.forceAtBend >= 0 ? detail.forceAtBend * 1000 : force;
+      const fcd = Math.min(p.fck, 55) * p.acc / p.gc;
+      const bearing = known(ab) && ab > 0 && known(fb) ? fb * (1 / ab + 1 / (2 * bar.phi)) / fcd : null;
+      r.step(label + ' · beton pod zagięciem', 'D_c = F_bt (1/a_b + 1/(2φ))/f_cd',
+        n(fb) + ' × (1/' + n(ab) + ' + 1/(2 × ' + n(bar.phi) + '))/' + n(fcd),
+        bearing, 'mm', source, 'F_bt [N/pręt] na początku łuku, domyślnie pełna siła pręta. a_b [mm] wg 8.3(3).');
+      checks.push(r.check(label + ' · trzpień minimalny ze względu na stal', 'D', '≥', 'D_s', mandrel, minSteel, 'mm', source, 'Trzpień spełnia warunek gięcia stali.'));
+      checks.push(r.check(label + ' · trzpień z uwzględnieniem betonu', 'D', '≥', 'max(D_s; D_c)', mandrel,
+        known(bearing) ? Math.max(bearing, minSteel) : null, 'mm', source, 'Trzpień spełnia oba lokalne warunki.'));
+    }
+    const status = checks.includes(FAIL) || envelope === 'fail' ? FAIL :
+      checks.includes(REVIEW) || envelope !== 'pass' || !p.transverse.trim() || p.alphas.some(a => a < 1) ? REVIEW : PASS;
+    r.step(label + ' · ocena detalu', 'l_dost ≥ l_bd,przyj', n(available) + ' ↔ ' + n(bar.adopted), null, 'mm', source,
+      'Weryfikacja obwiedni, odstępów, przejść przez zbrojenie poprzeczne i redukcji α wymaga danych projektowych.',
+      { status, conclusion: status === FAIL ? 'Zmień kształt, średnicę, wymiary wieńca lub rozkładkę i sprawdź ponownie.' :
+        status === PASS ? 'Sprawdzenia lokalne wykonano dla zadeklarowanego detalu.' : 'Potwierdź obwiednię, otulinę, prześwity i zbrojenie poprzeczne.' });
+    return { status, available };
+  }
+
+  const mergeStatus = list => list.includes(FAIL) ? FAIL : list.includes(REVIEW) ? REVIEW : PASS;
+
+  function calculate(input) {
+    const p = input;
+    const errors = validation(p);
+    if (errors.length) return { errors };
+    const common = recorder();
+    let spanGeometry = REVIEW;
+    if (p.edges.includes('support') && p.simple) {
+      const haveSupports = known(p.wall) && known(p.otherSupport);
+      const effective = haveSupports && known(p.ln) ? p.ln + Math.min(p.h, p.wall) / 2 + Math.min(p.h, p.otherSupport) / 2 : null;
+      common.step('Rozpiętość w schemacie swobodnie podpartym', 'l_eff,obl = l_n + min(h;t₁)/2 + min(h;t₂)/2',
+        n(p.ln) + ' + min(' + n(p.h) + '; ' + n(p.wall) + ')/2 + min(' + n(p.h) + '; ' + n(p.otherSupport) + ')/2',
+        effective, 'mm', ec('5.3.2.2 (5.8), rys. 5.4'),
+        't₁, t₂ — szerokości oparcia [mm]; wyłącznie dwa swobodne oparcia. Krawędź A nie jest podporą.');
+      spanGeometry = common.check('Zgodność przyjętej rozpiętości', 'l_eff', '=', 'l_eff,obl', p.leff, effective,
+        'mm', ec('5.3.2.2'), 'Rozpiętość jest zgodna z przyjętym układem dwóch podpór.');
+    }
+    const m = materials(p, common);
+    const depth = bar => p.h - (bar.axis ?? p.cover + bar.phi / 2);
+    const dBottom = depth(p.bottom);
+    const spanAs = steelArea(p.bottom);
+    for (const [label, bar] of [['górne', p.top], ['dolne', p.bottom]]) {
+      common.step('Zbrojenie ' + label + ' podstawowe w przęśle', 'A_s = (1000/s) πφ²/4',
+        '1000/' + n(bar.spacing) + ' × π × ' + n(bar.phi) + '²/4', steelArea(bar), 'mm²/m', 'Geometria prętów',
+        'φ i s [mm]. Dane przęsła niezależne od obecności pręta przy krawędzi.');
+    }
+    common.step('Wysokość użyteczna przęsła · zbrojenie dolne', 'd = h − y_d',
+      n(p.h) + ' − ' + (p.bottom.axis === null ? '(' + n(p.cover) + ' + ' + n(p.bottom.phi) + '/2)' : n(p.bottom.axis)),
+      dBottom, 'mm', ec('6.1'), 'y_d — oś od dolnego lica. Przy braku osi założono pręt bezpośrednio przy otulinie.');
+    const span = bending(p, m, dBottom, spanAs, false, common);
+    const Mref = p.mode === 'resistance' ? (p.reference && span ? span.result : null) : p.Mspan === null ? null : p.Mspan * 1e6;
+    const spanSource = p.mode === 'resistance' ? 'Jawne założenie M_ref = M_Rd; wartość odniesienia' : 'Dane M_Ed,max z modelu użytkownika';
+    common.step('Moment odniesienia w przęśle', p.mode === 'resistance' ? 'M_ref = M_Rd' : 'M_ref = M_Ed,max',
+      p.mode === 'resistance' ? n(Mref) : n(p.Mspan) + ' × 10⁶', Mref, 'N·mm/m', spanSource,
+      'Moment dodatni rozciąga dół. M_Rd jest nośnością, a M_Ed oddziaływaniem.', { status: Mref === null ? REVIEW : NA });
+    const edges = p.edges.map(id => {
+      const free = id === 'free';
+      const edgeChecks = recorder();
+      const drawings = recorder();
+      const layers = ['top', 'bottom'].map(key => {
+        const top = key === 'top';
+        const r = recorder();
+        const bar = p[key];
+        let req = null;
+        let force = null;
+        let moment = null;
+        let min = null;
+        let inverse = null;
+        const extra = [];
+        if (free) {
+          if (p.freeModel) {
+            req = r.step('Pole wymagane według interpretacji Chodor', 'A_s,req = k_A A_s,d,prz,prov',
+              n(p.kA) + ' × ' + n(spanAs), p.kA * spanAs, 'mm²/m', 'Chodor, rys. 5 — interpretacja warunkowa',
+              'k_A — założona część przyjętego zbrojenia dolnego przęsła. Zapis źródłowy jest niejednoznaczny.');
+          }
+          const given = top ? p.FfreeTop : p.FfreeBottom;
+          if (given !== null || req !== null) force = r.step('Siła przy początku zakotwienia', given !== null ? 'F = 1000 F_Ed' : 'F_ref = A_s,req f_yd',
+            given !== null ? n(given) + ' × 1000' : n(req) + ' × ' + n(m.fyd),
+            given !== null ? given * 1000 : req * m.fyd, 'N/m', given !== null ? 'Dane użytkownika' : 'Model warunkowy Chodor',
+            given !== null ? 'F_Ed [kN/m] w przekroju początku zakotwienia.' : 'Siła umowna, bez modelu statycznego.');
+        } else if (top) {
+          const actual = p.Msupport === null ? null : Math.max(0, -p.Msupport * 1e6);
+          const partial = p.partial && Mref !== null ? r.step('Nieuwzględnione częściowe zamocowanie', 'M_g,ref = k_M M_ref',
+            n(p.kM) + ' × ' + n(Mref), p.kM * Mref, 'N·mm/m', ec('9.3.1.2(2)'),
+            'k_M = 0,25 lub dla dopuszczonej podpory skrajnej 0,15; współczynnik momentu.') : null;
+          if ((!p.partial || partial !== null) && (actual !== null || partial !== null)) {
+            moment = r.step('Miary momentu dla zbrojenia górnego', 'M_g = max(M_g,Ed; M_g,ref)',
+              'max(' + [actual, partial].filter(known).map(n).join('; ') + ')', Math.max(actual ?? 0, partial ?? 0),
+              'N·mm/m', ec('6.1 i 9.3.1.2(2)'), 'M_g,Ed = max(0; −M_Ed,podp); dodatni moment wymaga osobnego sprawdzenia dołu. Brakująca składowa nie uczestniczy w maksimum.');
+            const d = p.dTop ?? depth(bar);
+            inverse = bending(p, m, d, moment, true, r);
+            if (moment > 0) {
+              const dMin = p.dMin ?? d;
+              min = r.step('Minimalne pole głównego zbrojenia rozciąganego', 'A_s,min = max(0,26 f_ctm/f_yk; 0,0013) b_t d',
+                'max(0,26 × ' + n(p.fctm) + '/' + n(p.fyk) + '; 0,0013) × ' + n(p.b) + ' × ' + n(dMin),
+                Math.max(0.26 * p.fctm / p.fyk, 0.0013) * p.b * dMin, 'mm²/m', ec('9.2.1.1(1), 9.3.1.1(1)'),
+                'b_t i d [mm]; d przyjęte do kontroli minimum.');
+            }
+            if (inverse) req = r.step('Wymagane pole górne', 'A_s,req = max(A_s,M; A_s,min)',
+              'max(' + n(inverse.result) + '; ' + n(min ?? 0) + ')', Math.max(inverse.result, min ?? 0),
+              'mm²/m', ec('6.1, 9.2.1.1'), 'Minimum w tym modelu dotyczy głównego zbrojenia rozciąganego.');
+            else extra.push(FAIL);
+          }
+          const z = p.zTop ?? (p.useBlockZ ? inverse?.z : null);
+          if (p.FsupportTop !== null || (known(moment) && (moment === 0 || known(z)))) {
+            force = r.step('Siła górna przy początku zakotwienia', p.FsupportTop !== null ? 'F = 1000 F_Ed' : 'F = M_g/z',
+              p.FsupportTop !== null ? n(p.FsupportTop) + ' × 1000' : moment === 0 ? '0 (jawny moment zerowy)' : n(moment) + '/' + n(z),
+              p.FsupportTop !== null ? p.FsupportTop * 1000 : moment === 0 ? 0 : moment / z, 'N/m', ec('6.1, 8.4.3'),
+              'z [mm] z modelu użytkownika lub jawnego przybliżenia blokiem ULS. Zweryfikuj inne oddziaływania w przekroju początku zakotwienia.');
+          }
+          if (p.partial) {
+            const extension = p.leff === null ? null : r.step('Wymagany zasięg w przęśle', 'l_wym = 0,2 l_eff',
+              '0,2 × ' + n(p.leff), 0.2 * p.leff, 'mm', ec('9.3.1.2(2)'),
+              'Przyjęto l_eff sąsiedniego przęsła; odmierz od lica podpory do końca przedłużenia. Sprawdź epurę i obrywanie osobno.');
+            extra.push(r.check('Kontrola zasięgu', 'l_wprow', '≥', 'l_wym', p.extension, extension, 'mm', ec('9.3.1.2(2)'), 'Zasięg spełnia przyjęty warunek długości.'));
+          }
+        } else {
+          const base = p.spanArea ?? (p.spanAreaProxy ? spanAs : null);
+          if (p.simple && base !== null) req = r.step('Pole dolne doprowadzone do podpory', 'A_s,req = 0,5 A_s,req,prz',
+            '0,5 × ' + n(base), 0.5 * base, 'mm²/m', ec('9.3.1.2(1)'),
+            p.spanArea === null ? 'Przyjęto A_s,prov zamiast A_s,req przy założeniu wystarczającej nośności przęsła.' :
+              'A_s,req,prz — wymagane pole przęsłowe w modelu użytkownika.');
+          let V = p.V === null ? null : p.V * 1000;
+          if (V === null && p.simple && p.udl && Mref !== null && p.leff !== null && spanGeometry !== FAIL) V = r.step('Siła tnąca odniesienia', 'V_ref = 4 M_ref/l_eff',
+            '4 × ' + n(Mref) + '/' + n(p.leff), 4 * Mref / p.leff, 'N/m', 'Statyka przyjętego schematu',
+            'Jedno przęsło swobodnie podparte, obciążenie równomierne. V_ref jest wartością warunkową.');
+          if (p.Msupport > 0) {
+            moment = p.Msupport * 1e6;
+            inverse = bending(p, m, dBottom, moment, true, r);
+            if (inverse) {
+              min = Math.max(0.26 * p.fctm / p.fyk, 0.0013) * p.b * dBottom;
+              r.step('Minimalne pole dolnego zbrojenia na dodatni moment', 'A_s,min = max(0,26 f_ctm/f_yk; 0,0013) b_t d',
+                'max(0,26 × ' + n(p.fctm) + '/' + n(p.fyk) + '; 0,0013) × ' + n(p.b) + ' × ' + n(dBottom),
+                min, 'mm²/m', ec('9.2.1.1(1), 9.3.1.1(1)'), 'Dodatni moment rozciąga dół.');
+              const values = [req, inverse.result, min].filter(known);
+              req = r.step('Wymagane pole dolne', 'A_s,req = max(A_s,doprow; A_s,M; A_s,min)',
+                'max(' + values.map(n).join('; ') + ')', Math.max(...values), 'mm²/m', ec('6.1 i 9.3.1.2(1)'),
+                'Uwzględnij nośność dodatniego momentu i znane wymaganie doprowadzenia.');
+            } else extra.push(FAIL);
+            extra.push(REVIEW);
+          }
+          const shift = p.shift ?? (p.noShearSteel ? dBottom : null);
+          const z = p.zBottom;
+          if (V !== null && p.N !== null && (V === 0 || (shift !== null && z !== null))) {
+            force = r.step('Siła dolna przy początku zakotwienia', 'F_sd = |V| a_l/z + N_Ed',
+              (V === 0 ? '0' : '|' + n(V) + '| × ' + n(shift) + '/' + n(z)) + ' + (' + n(1000 * p.N) + ')',
+              (V === 0 ? 0 : Math.abs(V) * shift / z) + p.N * 1000, 'N/m', ec('9.2.1.4(2) (9.3), 9.2.1.3, 9.3.1.1(4)'),
+              'N_Ed dodatnie przy rozciąganiu. a_l = d tylko przy zastosowaniu reguły bez zbrojenia na ścinanie. Ujemny wynik wymaga innego modelu.');
+          }
+        }
+        const layoutResult = layout(p, bar, req, r);
+        if (!free && !top && force === null && p.fullSteel && layoutResult.provided > 0) {
+          force = r.step('Pełne wykorzystanie stali do obliczenia zakotwienia', 'F_ref = A_s,prov f_yd',
+            n(layoutResult.provided) + ' × ' + n(m.fyd), layoutResult.provided * m.fyd, 'N/m', 'Jawne założenie wykonawcze',
+            'Brak kompletnego modelu V i N. Założenie nie sprawdza ścinania ani nośności w przekroju.');
+        }
+        const anchor = anchorage(p, m, layoutResult, force, r);
+        const detail = anchor.bars.map(item => {
+          const family = item.type === 'podstawowe' ? 'basic' : 'added';
+          const path = p.geometry?.[id]?.[key]?.[family];
+          return { ...item, path, ...geometry(p, path, item, item.F1, drawings) };
+        });
+        const status = mergeStatus([...extra, ...layoutResult.checks, anchor.status, ...detail.map(item => item.status),
+          ...(free || p.partial || p.udl || p.fullSteel || p.spanAreaProxy || p.mode === 'resistance' || !p.annex.trim() ||
+            p.T !== 0 || p.alphas.some(a => a < 1) ? [REVIEW] : [])]);
+        return { key, ...layoutResult, force, moment, min, inverse, anchor, detail, status, entries: r.entries };
+      });
+      const text = free ? 'Sprawdź zbrojenie podłużne i poprzeczne krawędzi, minima oraz lokalne skręcanie.' :
+        'Sprawdź epurę momentów, przekroje początku zakotwienia, obrywanie prętów i wpływ pozostałych sił.';
+      edgeChecks.step('Zakres oceny węzła', 'T_Ed = wartość z modelu', n(p.T), p.T, 'kN·m/m',
+        free ? ec('9.3.1.4') : ec('9.3.1.2, 6.3'), text,
+        { status: REVIEW, conclusion: text + ' Raport obejmuje lokalne kontrole, a nie pełny projekt konstrukcji.' });
+      return { id, layers, geometry: drawings.entries, checks: edgeChecks.entries, status: mergeStatus([REVIEW, ...(!free && p.simple ? [spanGeometry] : []), ...layers.map(layer => layer.status)]) };
+    });
+    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, edges };
+  }
+
+  const api = { defaults, calculate, number, area, density, steelArea, PASS, FAIL, REVIEW, NA };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.EC2 = api;
+})(globalThis);

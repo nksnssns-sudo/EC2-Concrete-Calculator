@@ -1,0 +1,73 @@
+(function (root) {
+  'use strict';
+  const { number: n } = root.EC2;
+  const { svg, title, layerName, esc } = root.EC2Drawing;
+  const sections = [
+    ['1','Dane wejściowe'], ['2','Podstawa normowa i założenia'], ['3','Krawędź swobodna'],
+    ['4','Podpora skrajna'], ['5','Zestawienie wyników'], ['6','Wnioski'], ['7','Spis treści'], ['8','Źródła']
+  ];
+  const sources = [
+    ['EN 1992-1-1:2004', 'https://www.romatrestrutture.eu/wp-content/uploads/2018/02/EN1992-1-1_2004.pdf'],
+    ['Chodor-Projekt · Płyty żelbetowe, rys. 5', 'https://chodor-projekt.net/encyclopedia/plyty-zelbetowe/']
+  ];
+  const reportCss = 'body{font:16px/1.55 system-ui,sans-serif;color:#16313d;margin:0;background:#f3f6f5}main{max-width:980px;margin:auto;padding:28px}h1,h2,h3{line-height:1.2}h2{border-bottom:1px solid #aebfbf;padding-bottom:.5em}section{margin:2em 0}article,details{background:#fff;border:1px solid #d5e0df;padding:1em;margin:.75em 0;border-radius:8px}article h4{margin:0}article p{margin:.5em 0}math{font-size:1.05rem}math mtext{white-space:normal}.equation{background:#edf5f4;padding:.6em;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}svg{width:100%;height:auto}a{color:#106477}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.6em;border-bottom:1px solid #cbd9d8}button{font:inherit;padding:.45em .7em} @media print{body{background:white}button{display:none}main{padding:0}article{break-inside:avoid}svg{max-height:92vh}}';
+
+  function operations(entries, prefix) {
+    return entries.map((item, index) => {
+      const id = prefix + '.' + (index + 1);
+      const isCheck = item.value === null && item.status;
+      const equation = item.formula + (isCheck ? ' → ' : ' = ') + item.substitution +
+        (item.value !== null ? ' = ' + n(item.value) : '') + (item.unit ? ' ' + item.unit : '');
+      return '<article id="r' + id + '"><h4>' + id + ' ' + esc(item.title) + '</h4>' +
+        '<p><b>Cel.</b> ' + esc(item.goal || (isCheck ? 'Sprawdzić warunek dla: ' : 'Wyznaczyć wartość dla: ') + item.title.toLowerCase() + '.') + '</p>' +
+        '<p class="equation"><math aria-label="' + esc(equation) + '"><mtext>' + esc(equation) + '</mtext></math></p>' +
+        '<p><b>Podstawa.</b> ' + esc(item.source) + '</p><p><b>Symbole i założenia.</b> ' + esc(item.symbols) + '</p>' +
+        '<p><b>Wniosek.</b> ' + (item.status ? '<strong>' + esc(item.status) + '</strong> · ' : '') +
+        esc(item.conclusion || (item.value === null ? 'Uzupełnij dane przed przyjęciem wyniku.' : 'Przyjąć obliczoną wartość do następnego kroku.')) + '</p></article>';
+    }).join('');
+  }
+
+  function summary(result) {
+    const rows = result.edges.flatMap(edge => edge.layers.map(layer => {
+      const lengths = layer.anchor.bars.map(b => 'Ø' + n(b.phi) + ' · ' + n(b.adopted)).join(' / ');
+      return '<tr><td>' + title(edge) + '<br>' + layerName(layer.key) + '</td><td>' +
+        n(layer.provided) + ' / ' + n(layer.req) + '</td><td>' + (layer.chosen ? 'Ø' + n(layer.chosen) + ' / ' + n(layer.bars[1].spacing) : '—') +
+        '</td><td>' + n(layer.pitch) + '</td><td>' + (lengths || '—') + '</td><td><strong>' + layer.status + '</strong></td></tr>';
+    })).join('');
+    return '<p>M_Rd <strong>' + n(result.span ? result.span.result / 1e6 : null) + ' kN·m/m</strong> · ' +
+      (result.input.mode === 'resistance' ? 'M_ref' : 'M_Ed,max') + ' <strong>' + n(result.Mref === null ? null : result.Mref / 1e6) +
+      ' kN·m/m</strong></p><div class="table-scroll"><table><thead><tr><th>Węzeł / warstwa</th><th>A_s ułożone / wymagane [mm²/m]</th>' +
+      '<th>Pręt dodatkowy / krok [mm]</th><th>Rozstaw wynikowy [mm]</th><th>l_bd [mm]</th><th>Status warstwy</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>' + result.edges.map(edge => '<p><strong>' +
+        title(edge) + ' · ' + edge.status + '</strong></p>').join('');
+  }
+
+  function html(result, live = false) {
+    const p = result.input;
+    function section(id, body) {
+      const [, name] = sections.find(s => s[0] === id);
+      return '<section id="r' + id + '"><h2>' + id + ' ' + name + '</h2>' + body + '</section>';
+    }
+    const edgeSections = result.edges.map(edge => {
+      const id = edge.id === 'free' ? '3' : '4';
+      return section(id, edge.layers.map((layer,i) => '<h3 id="r'+id+'.'+(i+1)+'">'+id+'.'+(i+1)+' Zbrojenie ' +
+        layerName(layer.key).toLowerCase() + '</h3>' + operations(layer.entries,id+'.'+(i+1))).join('') +
+        '<h3 id="r'+id+'.3">'+id+'.3 Geometria i zakres kontroli</h3>' + operations([...edge.geometry,...edge.checks], id+'.3'));
+    }).join('');
+    return '<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>Raport · Kalkulator EC2</title><style>' + reportCss + '</style><body><main><h1>Obliczenia krawędzi płyty</h1>' +
+      (live ? '<button id="print">Drukuj</button> <button id="copy">Kopiuj raport i wzory</button> <output id="feedback"></output>' : '') +
+      section('1','<p>Pasmo 1 m · kierunek '+esc(p.direction)+' · '+esc(p.concrete)+' / '+esc(p.steel)+'</p><details open><summary>Dane obliczenia (JSON)</summary><pre>' +
+        esc(JSON.stringify(p,null,2)) + '</pre></details>') +
+      section('2','<p>EN 1992-1-1:2004 · załącznik krajowy: '+esc(p.annex || 'nieokreślony')+
+        '. Parametry liczbowe wpisuje użytkownik i sprawdza ich zgodność z załącznikiem.</p>' + operations(result.common,'2')) +
+      edgeSections + section('5',summary(result) + svg(result)) +
+      section('6',result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
+        '<p>Wyniki odnoszą się do wskazanych lokalnych modeli. Przed zastosowaniem sprawdź obciążenia, SGU, ścinanie, skręcanie i detal na podstawie projektu.</p>') +
+      section('7','<ul>'+sections.filter(([id]) => !['3','4'].includes(id) || result.edges.some(e => (e.id === 'free' ? '3' : '4') === id))
+        .map(([id,name]) => '<li><a href="#r'+id+'">'+id+' '+name+'</a></li>').join('')+'</ul>') +
+      section('8','<ul>'+sources.map(([name,url])=>'<li><a href="'+url+'">'+name+'</a></li>').join('')+'</ul>') +
+      '</main></body></html>';
+  }
+  root.EC2Report = { html, summary };
+})(globalThis);

@@ -1,0 +1,184 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { calculate, defaults, area, density, steelArea, PASS, FAIL, REVIEW } = require('../src/core');
+const fixture = require('../TEST_CASES.json');
+
+function close(actual, expected) {
+  assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= Math.max(1, Math.abs(expected)) * 1e-8,
+    `expected ${expected}, got ${actual}`);
+}
+
+function input(extra = {}) {
+  const b = fixture.base_inputs;
+  return { ...structuredClone(defaults), h: b.h_mm, b: b.b_mm, ringWidth: b.bw_mm, cover: b.cnom_mm,
+    leff: b.leff_mm, fck: b.fck_MPa, fctm: b.fctm_MPa, fctk: b.fctk005_MPa, fyk: b.fyk_MPa,
+    gc: b.gamma_c, gs: b.gamma_s, acc: b.alpha_cc, act: b.alpha_ct, eta1: b.eta1,
+    alphas: b.anchorage_alphas, kA: b.kA, kM: b.kM, round: b.round_up_mm, unify: b.unify,
+    top: { phi: b.top.phi_mm, spacing: b.top.spacing_mm, axis: null, present: true },
+    bottom: { phi: b.bottom.phi_mm, spacing: b.bottom.spacing_mm, axis: null, present: true },
+    freeModel: true, partial: true, simple: true, spanAreaProxy: true, noShearSteel: true, sameStress: true,
+    useBlockZ: true, ...extra };
+}
+
+test('bar area, density, material strengths and common fixture', () => {
+  const p = input(), e = fixture.common_expected, r = calculate(p);
+  close(area(12), Math.PI * 36);
+  close(density(200), 5);
+  close(steelArea(p.top), e.As_top_mm2_per_m);
+  close(r.spanAs, e.As_bottom_mm2_per_m);
+  close(r.dBottom, e.d_bottom_mm);
+  close(r.materials.fyd, e.fyd_MPa);
+  close(r.materials.fcd, e.fcd_MPa);
+  close(r.edges[0].layers[0].anchor.bars[0].fbd, e.fbd_MPa);
+  close(r.span.x, e.x_mm);
+  close(r.span.z, e.z_mm);
+  close(r.span.result / 1e6, e.MRd_kNm_per_m);
+});
+
+test('free edge fixture reproduces bar choice, force balance, anchorage and conditional statuses', () => {
+  const e = fixture.free_edge_expected, edge = calculate(input()).edges[0];
+  const [g,d] = edge.layers, [g8,g10] = g.anchor.bars, [d12] = d.anchor.bars;
+  const values = {
+    As_req_top_mm2_per_m:g.req, As_req_bottom_mm2_per_m:d.req, delta_As_top_mm2_per_m:g.delta,
+    smax_phi8_mm:g.attempts[0].smax, smax_phi10_mm:g.attempts[1].smax, added_top_phi_mm:g.chosen,
+    added_top_spacing_mm:g.bars[1].spacing, combined_spacing_mm:g.pitch, As_prov_top_mm2_per_m:g.provided,
+    Fref_top_kN_per_m:g.force/1000,Fref_bottom_kN_per_m:d.force/1000,sigma_top_MPa:g.anchor.sigma,sigma_bottom_MPa:d.anchor.sigma,
+    F1_top8_kN:g8.F1/1000,F1_top10_kN:g10.F1/1000,F1_bottom12_kN:d12.F1/1000,
+    lb_rqd_top8_mm:g8.basic,lb_rqd_top10_mm:g10.basic,lb_rqd_bottom12_mm:d12.basic,
+    lbd_top8_adopted_mm:g8.rounded,lbd_top10_adopted_mm:g10.rounded,lbd_top_unified_mm:g8.adopted,lbd_bottom_adopted_mm:d12.adopted
+  };
+  Object.entries(values).forEach(([key,value]) => close(value,e[key]));
+  close(g8.F1*g8.count+g10.F1*g10.count,g.force);
+  assert.equal(g.detail[0].status,e.geometry_status);
+  assert.equal(edge.status,e.overall_status);
+});
+
+function scenario(data) {
+  const i = data.inputs;
+  return input({ edges:['support'], mode:data.mode === 'known_moment' ? 'actions' : 'resistance',
+    reference:data.mode !== 'known_moment', Mspan:i.Mref_kNm_per_m,V:i.Vref_kN_per_m,N:i.NEd_kN_per_m,
+    dTop:i.d_top_for_bending_mm,dMin:i.d_top_for_min_mm,zBottom:i.z_bottom_for_shear_mm });
+}
+for (const data of fixture.supported_edge_scenarios) test('support fixture · '+data.mode, () => {
+  const [g,d]=calculate(scenario(data)).edges[0].layers;
+  const e=data.expected;
+  const values={ Mref_top_kNm_per_m:g.moment/1e6, z_top_mm:g.inverse.z, As_M_mm2_per_m:g.inverse.result,
+    As_min_mm2_per_m:g.min, As_prov_top_mm2_per_m:g.provided, added_top_phi_mm:g.chosen, added_top_spacing_mm:g.bars[1].spacing,
+    sigma_top_MPa:g.anchor.sigma,sigma_bottom_MPa:d.anchor.sigma,lbd_top_unified_mm:g.anchor.bars[0].adopted,
+    lbd_bottom_adopted_mm:d.anchor.bars[0].adopted };
+  Object.entries(values).forEach(([key,value])=>close(value,e[key]));
+  assert.equal(g.detail[0].status,e.geometry_status);
+});
+
+test('MRd reference and uniform load inference are independent opt-ins', () => {
+  const p=scenario(fixture.supported_edge_scenarios[1]);
+  p.V=null;
+  assert.equal(calculate(p).edges[0].layers[1].force,null);
+  p.udl=true;
+  const r=calculate(p);
+  close(r.edges[0].layers[1].force/1000,49.57205868934813*r.dBottom/p.zBottom);
+  p.reference=false;
+  assert.equal(calculate(p).Mref,null);
+  assert.equal(calculate(p).edges[0].layers[1].force,null);
+  p.fullSteel=true;
+  const fallback=calculate(p);
+  close(fallback.edges[0].layers[1].anchor.sigma,fallback.materials.fyd);
+  assert.equal(fallback.edges[0].layers[1].status,REVIEW);
+});
+
+test('unknown loads, explicit zero, V sign, axial compression and tension', () => {
+  const p=scenario(fixture.supported_edge_scenarios[0]);
+  const force=()=>calculate(p).edges[0].layers[1].force;
+  p.V=0; p.N=null; assert.equal(force(),null);
+  p.N=0; p.zBottom=null; assert.equal(force(),0);
+  p.N=3; assert.equal(force(),3000);
+  p.N=-3; assert.equal(force(),-3000);
+  assert.equal(calculate(p).edges[0].layers[1].anchor.sigma,null);
+  p.zBottom=200; p.V=-20; const negative=force();
+  p.V=20; close(force(),negative);
+});
+
+test('support moment uses sign and governing envelope, outside domain is rejected', () => {
+  const p=scenario(fixture.supported_edge_scenarios[0]);
+  const top=()=>calculate(p).edges[0].layers[0];
+  p.Msupport=-18; close(top().moment,18e6);
+  p.Msupport=18; close(top().moment,8.1375e6);
+  p.Msupport=-500; assert.equal(top().inverse,null); assert.equal(top().status,FAIL);
+  p.Msupport=0; p.partial=false; assert.equal(top().moment,0);
+  p.Msupport=null; assert.equal(top().moment,null);
+});
+
+test('no extra steel if area sufficient, and no viable suitable candidate', () => {
+  let [g,d]=calculate(input({ diameters:[8] })).edges[0].layers;
+  assert.equal(g.chosen,null); assert.equal(g.status,FAIL);
+  assert.equal(d.delta,0); assert.equal(d.anchor.bars.length,1);
+  [g]=calculate(input({ top:{ phi:8,spacing:400,axis:29,present:true } })).edges[0].layers;
+  assert.equal(g.chosen,null);
+});
+
+test('stress is not clipped, poor bond increases length, unity is optional', () => {
+  const g=extra=>calculate(input(extra)).edges[0].layers[0];
+  const overloaded=g({ FfreeTop:1000 });
+  assert.equal(overloaded.anchor.status,FAIL);
+  assert.ok(overloaded.anchor.sigma>434.8);
+  assert.ok(g({eta1:0.7}).anchor.bars[0].basic>g({}).anchor.bars[0].basic);
+  assert.equal(g({ unify:false }).anchor.bars[0].adopted,290);
+  assert.equal(g({ sameStress:false }).anchor.sigma,null);
+  assert.deepEqual(g({ top:{phi:8,spacing:400,axis:null,present:false} }).bars,[]);
+});
+
+test('geometry checks straight length, cover, bend diameter and bearing', () => {
+  const p=input({ transverse:'Strzemiona wg projektu' });
+  const detail=()=>calculate(p).edges[0].layers[1].detail[0];
+  const d=p.geometry.free.bottom.basic={shape:'straight',straight:290,coverActual:30,coverRequired:25,envelope:'pass'};
+  assert.equal(detail().status,PASS);
+  d.straight=100; assert.equal(detail().status,FAIL);
+  Object.assign(d,{shape:'bend90',straight:160,tail:150,mandrel:26, ab:50});
+  assert.equal(detail().status,FAIL);
+  d.mandrel=140;
+  close(detail().available,160+150+Math.PI*(140+12)/4);
+  assert.equal(detail().status,PASS);
+  d.ab=null; assert.equal(detail().status,REVIEW);
+  d.envelope='fail'; assert.equal(detail().status,FAIL);
+});
+
+test('invalid inputs never generate a calculation', () => {
+  for (const extra of [{b:1200},{h:45},{aggregate:201},{alphas:[1,0.7,0.7,1,1]},
+    {alphas:[1,1,1,1,0.6]},{kM:0.15},{eta1:0.8},{leff:2000,ln:3500},{fck:65},{V:Infinity}]) {
+    assert.ok(calculate(input(extra)).errors?.length, JSON.stringify(extra));
+  }
+  assert.ok(!calculate(input({kM:0.15,reduction:true})).errors);
+});
+
+test('report and drawing share calculation, have unique destinations and escape imported labels', () => {
+  global.EC2 = require('../src/core');
+  require('../src/drawing');
+  require('../src/report');
+  const r=calculate(input({ annex:'<img onerror=alert(1)>', direction:'<bad>' }));
+  const report=global.EC2Report.html(r);
+  const svg=global.EC2Drawing.svg(r);
+  assert.ok(report.includes('<math'));
+  assert.ok(report.includes('&lt;img onerror=alert(1)&gt;'));
+  assert.ok(!report.includes('<img onerror'));
+  assert.ok(svg.includes('&lt;bad&gt;'));
+  const ids=[...report.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(new Set(ids).size,ids.length);
+  for (const [,id] of report.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.includes(id));
+  assert.ok(svg.includes('Wieniec bez podpory'));
+  assert.ok(svg.includes('Ściana'));
+  assert.ok(svg.includes('360 mm'));
+  assert.ok(fs.existsSync('index.html'));
+});
+
+test('simple-span geometry rejects inconsistent UDL reference inference', () => {
+  const p = scenario(fixture.supported_edge_scenarios[0]);
+  Object.assign(p, { ln: 3800, leff: 4000, wall: 200, otherSupport: 200, udl: true, V: null });
+  const consistent = calculate(p);
+  assert.notEqual(consistent.edges[0].layers[1].force,null);
+  assert.equal(consistent.common.find(x=>x.title==='Zgodność przyjętej rozpiętości').status,PASS);
+  p.leff = 4100;
+  const inconsistent = calculate(p);
+  assert.equal(inconsistent.edges[0].layers[1].force,null);
+  assert.equal(inconsistent.edges[0].status,FAIL);
+});
