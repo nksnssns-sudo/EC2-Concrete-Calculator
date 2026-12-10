@@ -12,6 +12,9 @@ const { calculateDeflection, PASS, FAIL, REVIEW, NA } = require('./deflection');
 const result = calculateDeflection(input);
 ```
 
+For a classic offline browser script (without CommonJS), the identical API is
+available as `globalThis.EC2Deflection`.
+
 Validated initial scope is **one real one-way, simply supported, uniformly
 distributed strip**. `model` must explicitly confirm `kind`, `uniformLoad`,
 `direction` (`X` or `Y`), `zone: 'span'`, and `confirmed: true`. Two-way,
@@ -75,6 +78,9 @@ limit.
 `deflection.total` is `null` until shrinkage is explicitly supplied; the
 separate `mechanical` value remains visible with its limitation. L/500 is
 `null`/`NA` until a confirmed post-installation load history is supplied.
+Malformed data in an otherwise confirmed history is a local L/500 limitation:
+the main result remains valid, while L/500 is `REVIEW`, has no deflection
+number, and records the data reason in `limitations` and `limits.l500Increment.history`.
 
 ## Method (EN 1992-1-1:2004 scope)
 

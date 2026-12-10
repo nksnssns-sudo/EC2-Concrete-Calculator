@@ -1,7 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { calculateDeflection, PASS, FAIL, REVIEW, NA } = require('../src/deflection');
 
 function close(actual, expected, tolerance = 1e-8) {
@@ -114,6 +117,30 @@ test('incomplete post-installation history cannot masquerade as an L/500 result'
   const result = calculateDeflection(input({ history: { confirmed: false } }));
   assert.equal(result.limits.l500Increment.deflection, null);
   assert.equal(result.limits.l500Increment.status, REVIEW);
+});
+
+test('invalid confirmed history is a local L/500 review, not a global input error', () => {
+  const result = calculateDeflection(input({ history: { phi: -1 } }));
+  assert.equal(result.valid, true);
+  assert.equal(result.status, REVIEW);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.limits.l500Increment.status, REVIEW);
+  assert.equal(result.limits.l500Increment.deflection, null);
+  assert.match(result.limits.l500Increment.history, /φ\(t,t₀\) przyrostu musi być nieujemne/);
+  assert.match(result.limitations.join(' '), /L\/500 nie wyznaczono/);
+});
+
+test('classic browser script publishes the same Stage B API without CommonJS', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/deflection.js'), 'utf8');
+  const browser = { globalThis: {} };
+  vm.runInNewContext(source, browser, { filename: 'deflection.js' });
+  const api = browser.globalThis.EC2Deflection;
+  assert.equal(typeof api.calculateDeflection, 'function');
+  assert.equal(api.PASS, PASS);
+  assert.equal(api.FAIL, FAIL);
+  assert.equal(api.REVIEW, REVIEW);
+  assert.equal(api.NA, NA);
+  assert.equal(api.calculateDeflection(input()).valid, true);
 });
 
 test('unsupported models, missing real reinforcement and invalid geometry do not fabricate deflection', () => {
