@@ -10,12 +10,12 @@
 - One dependency map for user inputs, core producers, UI/SVG/report/build consumers, units, modes, missing values, legacy JSON and X/Y behavior: `dependency-map.md`.
 - Core-owned support overlap terms (`a₁`, `a₂`, `l_eff`) and free-edge assumed extent (`0,2·l_d` plus correction), separate legacy support handling, explicit auto/manual modes and confirmation provenance.
 - Core-owned reinforcement axis, effective depth and steel area results; interactive SVG formulas and readonly result rows consume these values. Editable diameter, spacing and manual actual axis remain separate inputs. The SVG withholds conflicting support terms and uses separate formula rows to prevent overflow.
-- Browser regression evidence for atomic invalidation/recalculation through SGN, reverse load, SGU A/B, X/Y, interactive SVG, report and export.
+- Browser regression evidence for atomic invalidation/recalculation through SGN, reverse load, SGU A/B, X/Y, interactive SVG, report and export. `reverseLoad`, `sgu` and `stageB` are shared across directions; switching X/Y invalidates submitted results, with applicability revalidated at the next submit.
 - Offline candidate ZIP and a reusable check that runs the extracted package in Chromium with network requests blocked.
 
 ## Task status
 
-A1-G01 through A1-G10 are DONE / READY FOR REVIEW (10/10, 100%). Independent engineering acceptance is still pending; the candidate is not marked accepted.
+A1-G01 through A1-G10 are DONE / READY FOR REVIEW (10/10, 100%). Independent engineering acceptance is still pending; the candidate is not marked accepted. The final documented X/Y boundary explicitly lists shared `reverseLoad`, `sgu`, and `stageB` inputs and the submit-time applicability revalidation.
 
 ## Changed files from the accepted base
 
