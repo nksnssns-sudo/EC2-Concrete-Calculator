@@ -9,7 +9,11 @@ const { defaults } = require('../src/core');
 async function run() {
   const out = process.env.EC2_SCREENSHOTS || await fs.mkdtemp(path.join(os.tmpdir(), 'ec2-browser-'));
   await fs.mkdir(out,{recursive:true});
-  const browser = await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium', args:['--no-sandbox']});
+  let executablePath=process.env.CHROMIUM;
+  if(!executablePath) for(const candidate of ['/usr/bin/chromium','/usr/bin/chromium-browser']) {
+    try { await fs.access(candidate); executablePath=candidate; break; } catch {}
+  }
+  const browser = await chromium.launch({...(executablePath?{executablePath}:{}),args:['--no-sandbox']});
   const files = ['/index.html','/style.css','/src/core.js','/src/drawing.js','/src/report.js','/src/ui.js'];
   const server = http.createServer(async (req,res) => {
     if (!files.includes(req.url)) { res.writeHead(404).end(); return; }

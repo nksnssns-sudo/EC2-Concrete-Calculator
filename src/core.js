@@ -504,6 +504,11 @@
           {status:FAIL, conclusion:'Nie można wykazać nośności przęsła; popraw dane lub przekrój.'});
         spanCapacityStatus = FAIL;
       }
+    } else if (p.mode === 'resistance' && span === null) {
+      common.step('Poprawność modelu nośności przęsła', 'M_Rd z ważnego modelu przekroju', 'nieważna dziedzina lub model przekroju', null,
+        'N·mm/m', ec('3.1.7, 6.1'), 'W trybie opartym na M_Rd nie można użyć nieważnego modelu stali rozciąganej ani naprężeń przekroju.',
+        {status:FAIL, conclusion:'Model nośności przęsła jest nieważny; nie używaj M_Rd jako wartości odniesienia.'});
+      spanCapacityStatus = FAIL;
     }
     const edges = p.edges.map(id => {
       const free = id === 'free';
@@ -580,7 +585,8 @@
             extra.push(r.check('Kontrola zasięgu', 'l_wprow', '≥', 'l_wym', p.extension, extension, 'mm', ec('9.3.1.2(2)'), 'Zasięg spełnia przyjęty warunek długości.'));
           }
         } else {
-          const proxyAllowed = !(p.mode === 'actions' && p.Mspan !== null && spanCapacityStatus !== PASS);
+          const proxyAllowed = spanCapacityStatus !== FAIL &&
+            !(p.mode === 'actions' && p.Mspan !== null && spanCapacityStatus !== PASS);
           const base = p.spanArea ?? (p.spanAreaProxy && proxyAllowed ? spanAs : null);
           if (p.simple && base !== null) req = r.step('Pole dolne doprowadzone do podpory', 'A_s,req = 0,5 A_s,req,prz',
             '0,5 × ' + n(base), 0.5 * base, 'mm²/m', ec('9.3.1.2(1)'),
@@ -633,12 +639,15 @@
             'Brak kompletnego modelu V i N. Założenie nie sprawdza ścinania ani nośności w przekroju.');
         }
         const anchor = anchorage(p, m, layoutResult, force, r);
-        const detail = anchor.bars.map(item => {
-          const family = item.type === 'podstawowe' ? 'basic' : 'added';
+        const detail = layoutResult.bars.map(layoutBar => {
+          const item = anchor.bars.find(candidate => candidate.type === layoutBar.type && candidate.phi === layoutBar.phi);
+          const geometryBar = item || { ...layoutBar, adopted: null };
+          const family = layoutBar.type === 'podstawowe' ? 'basic' : 'added';
           const path = p.geometry?.[id]?.[key]?.[family];
-          return { ...item, path, ...geometry(p, path, item, item.F1, drawings) };
+          return { ...layoutBar, ...(item || {}), adopted: item?.adopted ?? null, path,
+            ...geometry(p, path, geometryBar, item?.F1, drawings) };
         });
-        const status = mergeStatus([...extra, ...(p.mode === 'actions' ? [spanCapacityStatus] : []), ...layoutResult.checks, anchor.status, ...detail.map(item => item.status),
+        const status = mergeStatus([...extra, ...(spanCapacityStatus === FAIL ? [FAIL] : p.mode === 'actions' ? [spanCapacityStatus] : []), ...layoutResult.checks, anchor.status, ...detail.map(item => item.status),
           ...(free || p.partial || p.udl || p.fullSteel || p.spanAreaProxy || p.mode === 'resistance' || !p.annex.trim() ||
             p.T !== 0 || p.alphas.some(a => a < 1) ? [REVIEW] : [])]);
         return { key, ...layoutResult, force, moment, min, inverse, anchor, detail, status, entries: r.entries };

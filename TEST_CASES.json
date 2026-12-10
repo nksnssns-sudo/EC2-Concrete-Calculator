@@ -149,6 +149,16 @@
       "name": "positive_support_moment_explicit_bottom_force",
       "inputs": { "MEd_support_kNm_per_m": 10, "Ftotal_bottom_kN_per_m": 40, "phi_mm": 12, "spacing_mm": 200 },
       "expected": { "Fbar_kN": 8, "sigma_MPa": 70.7355302630646, "lb_rqd_mm": 78.59503362562732, "lb_min_mm": 120, "lbd_adopted_mm": 120 }
+    },
+    {
+      "name": "invalid_resistance_model",
+      "inputs": { "phi_bottom_mm": 32, "spacing_bottom_mm": 33, "axis_bottom_mm": 41 },
+      "expected": { "MRd_kNm_per_m": null, "status": "NIE SPEŁNIA", "spanAreaProxyAllowed": false }
+    },
+    {
+      "name": "route_geometry_without_force",
+      "inputs": { "b_w_mm": 250, "cover_mm": 25, "phi_mm": 12, "startOffset_mm": 200, "L_mm": 100 },
+      "expected": { "outerConcreteMargin_mm": -81, "lbdRequired": null, "routeLengthAvailable_mm": 100, "status": "NIE SPEŁNIA" }
     }
   ]
 }

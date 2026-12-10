@@ -107,6 +107,44 @@ test('span resistance is compared with MEd and failure propagates without using 
   assert.equal(rejected.common.find(item=>item.title==='Nośność na zginanie w przęśle').status,FAIL);
 });
 
+test('invalid span resistance model is a failure in resistance mode and cannot feed area proxy', () => {
+  const ref=fixture.review_regressions.find(item=>item.name==='invalid_resistance_model');
+  const p=input({edges:['support'],mode:'resistance',reference:true,spanAreaProxy:true,
+    bottom:{phi:ref.inputs.phi_bottom_mm,spacing:ref.inputs.spacing_bottom_mm,axis:ref.inputs.axis_bottom_mm,present:true}});
+  const result=calculate(p);
+  assert.equal(result.errors,undefined);
+  assert.equal(result.span,null);
+  assert.equal(result.Mref,null);
+  assert.equal(result.spanCapacityStatus,ref.expected.status);
+  assert.equal(result.edges[0].status,ref.expected.status);
+  assert.equal(result.status,ref.expected.status);
+  assert.equal(result.edges[0].layers[1].req,null);
+  assert.ok(result.common.some(item=>item.title==='Poprawność modelu nośności przęsła' && item.status===FAIL));
+});
+
+test('known route geometry is checked independently when force leaves anchorage length unknown', () => {
+  const ref=fixture.review_regressions.find(item=>item.name==='route_geometry_without_force');
+  const p=input({edges:['free'],ringWidth:ref.inputs.b_w_mm,ringHeight:300,cover:ref.inputs.cover_mm,FfreeBottom:null,freeModel:false,
+    bottom:{phi:ref.inputs.phi_mm,spacing:200,axis:null,present:true}});
+  p.geometry.free.bottom.basic={shape:'straight',startOffset:ref.inputs.startOffset_mm,centerY:209,straight:ref.inputs.L_mm};
+  const edge=calculate(p).edges[0], bottom=edge.layers[1];
+  assert.equal(bottom.force,null);
+  assert.equal(bottom.anchor.bars.length,0);
+  assert.equal(bottom.detail.length,1);
+  assert.equal(bottom.detail[0].pathModel.shape,'straight');
+  assert.equal(bottom.detail[0].status,FAIL);
+  const outerMargin=edge.geometry.find(item=>item.title.includes('otulina betonu wzdłużna'))?.substitution;
+  assert.ok(outerMargin?.includes('-81'));
+  assert.equal(bottom.detail[0].adopted,ref.expected.lbdRequired,'unknown force means no required anchorage length');
+  assert.equal(bottom.detail[0].available,ref.expected.routeLengthAvailable_mm,'known route length remains geometric data');
+  assert.ok(edge.geometry.some(item=>item.title.includes('otulina betonu wzdłużna') && item.status===FAIL));
+  assert.equal(edge.status,FAIL);
+  p.geometry.free.bottom.basic={shape:'straight',startOffset:40,centerY:209,straight:100};
+  const fits=calculate(p).edges[0].layers[1];
+  assert.equal(fits.detail[0].status,REVIEW,'known fit with unknown force/required length remains conditional');
+  assert.equal(fits.detail[0].adopted,null);
+});
+
 test('positive or unknown support moment needs total bottom force at anchorage start', () => {
   const ref=fixture.review_regressions.find(item=>item.name==='positive_support_moment_explicit_bottom_force');
   const p=input({edges:['support'],mode:'actions',Mspan:30,Msupport:ref.inputs.MEd_support_kNm_per_m,V:20,N:0,shift:209,zBottom:201.62408681331092,fullSteel:true});
