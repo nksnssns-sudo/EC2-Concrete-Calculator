@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kalkulator krawędzi płyty · EC2 · v0.3.1-beta</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="src/core.js"></script>
+  <script defer src="src/reverse-load.js"></script>
+  <script defer src="src/deflection.js"></script>
+  <script defer src="src/deflection-adapter.js"></script>
+  <script defer src="src/template.js"></script>
+  <script defer src="src/drawing.js"></script>
+  <script defer src="src/report.js"></script>
+  <script defer src="src/ui.js"></script>
+</head>
+<body>
+  <header><div class="shell"><span>EN 1992-1-1:2004 · v0.3.1-beta</span><h1>Kalkulator krawędzi płyty</h1><p>Dobór dodatkowego zbrojenia i długości zakotwienia w paśmie 1 m.</p></div></header>
+  <main class="shell">
+    <section id="interactive" aria-labelledby="interactive-title">
+      <h2 id="interactive-title">Interaktywny schemat węzła</h2>
+      <p class="hint">Dotknij lub kliknij niebieską albo pomarańczową wywołkę, aby edytować powiązane dane. Puste pole pozostaje nieznane. Pełny formularz poniżej zawiera tryby zaawansowane.</p>
+      <div id="interactive-diagram"></div>
+      <p class="hint">Źródła: <a href="https://chodor-projekt.net/encyclopedia/plyty-zelbetowe/" target="_blank" rel="noopener">Chodor-Projekt, „Płyty żelbetowe”, rys. 5</a> (informacyjnie) · <a href="https://www.romatrestrukture.eu/wp-content/uploads/2018/02/EN1992-1-1_2004.pdf" target="_blank" rel="noopener">EN 1992-1-1:2004</a>.</p>
+      <div class="actions"><button type="button" id="diagram-svg">Eksport schematu SVG</button><button type="button" id="diagram-png">Eksport schematu PNG</button></div>
+    </section>
+    <form id="input">
+      <div class="form-head"><h2>Dane wejściowe</h2><div class="actions"><button type="button" id="save">Zapisz JSON</button><label class="file">Wczytaj JSON<input id="load" type="file" accept=".json,application/json"></label></div></div>
+      <p class="hint">Puste pole oznacza brak danych. Dodatni moment rozciąga dół, dodatnia siła osiowa oznacza rozciąganie. Materiały i współczynniki są edytowalne.</p>
+      <div id="fields"></div>
+      <button class="primary" type="submit">Oblicz</button>
+    </form>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="results" hidden aria-labelledby="results-title">
+      <h2 id="results-title">Zestawienie wyników</h2>
+      <div id="reverse-load-result" aria-live="polite"></div>
+      <div id="stageb-result" aria-live="polite"></div>
+      <div id="summary"></div>
+      <div class="actions exports">
+        <button id="details" class="primary">Pokaż szczegółowe obliczenia</button>
+        <button id="html">Eksport HTML</button><button id="svg">Eksport SVG</button><button id="png">Eksport PNG</button>
+      </div>
+      <div id="drawing"></div>
+    </section>
+  </main>
+</body>
+</html>
