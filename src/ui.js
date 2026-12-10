@@ -69,7 +69,7 @@
       if (type === 'select') for (const [value,name] of opts) control.add(new Option(name,value));
       else control.type = type === 'list' ? 'text' : type;
       if (type === 'number') control.step = 'any';
-      if (key === 'b') { control.readOnly = true; control.setAttribute('aria-readonly','true'); }
+      if (key === 'b') { control.readOnly = true; control.setAttribute('aria-readonly','true'); control.classList.add('auto-calculated'); }
       row.className = type === 'checkbox' ? 'check' : '';
       row.append(...(type === 'checkbox' ? [control,label] : [label,control]));
       grid.append(row);
@@ -149,6 +149,10 @@
     }),
     string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice [mm], rozdziel spacjami','list']
   ],true);
+  const autoFieldLegend=document.createElement('p');
+  autoFieldLegend.className='auto-field-legend';
+  autoFieldLegend.textContent='Jasnożółte tło oznacza wartość wyznaczaną automatycznie.';
+  geometryInputs.append(autoFieldLegend);
   const resetLeff=document.createElement('button');
   resetLeff.type='button'; resetLeff.textContent='Przywróć l_eff automatyczne'; resetLeff.className='secondary';
   resetLeff.setAttribute('aria-label','Przywróć l_eff automatyczne');
