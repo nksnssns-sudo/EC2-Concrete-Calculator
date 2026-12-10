@@ -50,7 +50,8 @@ async function run() {
     async function importData(input) {
       await page.locator('#load').setInputFiles({name:'input.json',mimeType:'application/json',
         buffer:Buffer.from(JSON.stringify({version:1,input}))});
-      await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('Dane wczytane'));
+      try { await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('Dane wczytane')); }
+      catch { throw new Error('JSON import failed: '+await page.locator('#message').innerText()); }
       await page.getByRole('button',{name:'Oblicz',exact:true}).click();
       try { await page.locator('#results h2').waitFor(); }
       catch { throw new Error('Calculation failed after JSON import: '+await page.locator('#message').innerText()); }
@@ -118,6 +119,18 @@ async function run() {
     await page.getByLabel('B · zasięg przyjęty od lica [mm]').dispatchEvent('input');
     assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','empty adopted extension clears the dimension instead of retaining 700 mm');
     assert.equal(await page.locator('#diagram-svg').isDisabled(),false,'valid incomplete data may export a current SVG with its review status');
+    const derivedSupport={...structuredClone(fixture),edges:['support'],simple:true,leffMode:'auto',ln:4000,bearing1:250,bearing2:250,
+      bearing2Mode:'auto-overlap',secondSupportConfirmed:true,h:160,dTop:null,dMin:null,zBottom:null,ringWidth:250,wall:250,wallOffset:200};
+    await importData(derivedSupport);
+    assert.equal(await page.getByLabel('Źródło t₂').inputValue(),'auto-overlap');
+    const manualT2State=await page.getByLabel('t₂ ręczne [mm] (używane tylko w trybie ręcznym)').evaluate(el=>({hidden:el.hidden,parentHidden:el.closest('label')?.hidden,display:getComputedStyle(el.closest('label')).display}));
+    assert.equal(manualT2State.parentHidden,true,'auto mode does not request redundant manual t2 input: '+JSON.stringify(manualT2State));
+    assert.match(await page.locator('#span-formula').textContent(),/t₂ = b_overlap.*50 mm/);
+    assert.match(await page.locator('#span-formula').textContent(),/l_eff,auto.*4105 mm/);
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#span-formula').textContent(),/250 mm/,'derived formula updates when a geometry source changes');
     await importData(fixture);
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');

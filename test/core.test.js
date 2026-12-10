@@ -476,8 +476,23 @@ test('automatic and manual effective span use identified actual supports',()=>{
   assert.equal(unsupported.common.find(x=>x.title==='Automatyczne l_eff nie ma zastosowania').status,REVIEW);
 });
 
+test('confirmed overlap supplies readonly t2, while missing confirmation and invalid overlap block automatic span',()=>{
+  const p=input({edges:['support'],simple:true,ln:4000,bearing1:250,bearing2:250,bearing2Mode:'auto-overlap',secondSupportConfirmed:true,
+    leffMode:'auto',h:160,b:1000,cover:25,ringWidth:250,wall:250,wallOffset:0});
+  let r=calculate(p);
+  assert.equal(r.supportOverlap,250); assert.equal(r.derivedBearing2,250); assert.equal(r.input.bearing2,250);
+  assert.equal(r.autoSpan,4160); assert.equal(r.supportBearingStatus,PASS);
+  p.h=240; r=calculate(p); assert.equal(r.autoSpan,4240);
+  p.h=160;
+  p.wallOffset=200; r=calculate(p); assert.equal(r.supportOverlap,50); assert.equal(r.input.bearing2,50); assert.equal(r.autoSpan,4105);
+  p.bearing2Mode='manual'; p.bearing2=250; r=calculate(p); assert.equal(r.supportBearingStatus,FAIL); assert.equal(r.autoSpan,null);
+  p.bearing2Mode='auto-overlap'; p.secondSupportConfirmed=false; r=calculate(p); assert.equal(r.derivedBearing2,null); assert.equal(r.supportBearingStatus,REVIEW); assert.equal(r.autoSpan,null);
+  p.secondSupportConfirmed=true; p.wallOffset=250; r=calculate(p); assert.equal(r.supportOverlap,0); assert.equal(r.supportBearingStatus,FAIL); assert.equal(r.autoSpan,null);
+  p.wallOffset=null; r=calculate(p); assert.equal(r.supportOverlap,null); assert.equal(r.supportBearingStatus,REVIEW); assert.equal(r.autoSpan,null);
+});
+
 test('right extension follows applied EC2 l_eff; free-edge extension stays a separate review assumption',()=>{
-  const p=input({edges:['support'],simple:true,partial:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240});
+  const p=input({edges:['support'],simple:true,partial:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,ringWidth:240,wall:240,wallOffset:0});
   const support=calculate(p);
   const required=support.edges[0].layers[0].entries.find(x=>x.title==='Wymagany zasięg w przęśle');
   const check=support.edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu');
@@ -539,12 +554,12 @@ test('Chodor table interpolation is independent from every EC2 result; one-way a
   assert.equal(chodor({plateWork:'perimeter',lx:100000,ly:1000}).coefficient,1);
   assert.equal(chodor({plateWork:'corners',lx:5000,ly:2000}).coefficient,2.5);
   assert.equal(chodor({plateWork:'corners',lx:6000,ly:4000}).leff,6012,'corner example uses table 2 without feeding EC2');
-  const p=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lx:6000,ly:4000});
+  const p=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,ringWidth:240,wall:240,wallOffset:0,lx:6000,ly:4000});
   const a=calculate(p); p.lx=8000; p.ly=3000; const b=calculate(p);
   assert.equal(a.chodor.leff,3512); assert.notEqual(b.chodor.leff,a.chodor.leff);
   assert.deepEqual({span:a.span?.result,Mref:a.Mref,force:a.edges[0].layers[1].force,anchor:a.edges[0].layers[1].anchor.bars[0]?.basic},
     {span:b.span?.result,Mref:b.Mref,force:b.edges[0].layers[1].force,anchor:b.edges[0].layers[1].anchor.bars[0]?.basic});
-  const missing=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lx:null,ly:null});
+  const missing=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,ringWidth:240,wall:240,wallOffset:0,lx:null,ly:null});
   const withoutChodor=calculate(missing);
   assert.equal(withoutChodor.errors,undefined,'missing optional Chodor data cannot invalidate EC2');
   assert.equal(withoutChodor.chodor.status,REVIEW);
@@ -554,7 +569,8 @@ test('Chodor table interpolation is independent from every EC2 result; one-way a
 test('Issue #3 published example fixture stays in sync with the calculation helpers',()=>{
   const examples=fixture.issue_3;
   const span=examples.automatic_effective_span;
-  const auto=input({edges:['support'],simple:true,leffMode:'auto',ln:span.inputs.ln_mm,bearing1:span.inputs.bearing1_mm,bearing2:span.inputs.bearing2_mm});
+  const auto=input({edges:['support'],simple:true,leffMode:'auto',ln:span.inputs.ln_mm,bearing1:span.inputs.bearing1_mm,bearing2:span.inputs.bearing2_mm,
+    ringWidth:span.inputs.bearing2_mm,wall:span.inputs.bearing2_mm,wallOffset:0});
   assert.equal(calculate(auto).common.find(x=>x.title==='Rozpiętość w schemacie swobodnie podpartym').value,examples.automatic_effective_span.expected.leff_mm);
   const c=examples.chodor_perimeter_example;
   const result=require('../src/core').chodor({plateWork:c.inputs.plan,lx:c.inputs.lx_mm,ly:c.inputs.ly_mm});

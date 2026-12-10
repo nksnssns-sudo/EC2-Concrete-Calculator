@@ -20,7 +20,7 @@
       history: { confirmed: false, source: '', incrementalPqp: null, phi: null, duration: '', epsilonCs: null },
       slenderness: { limitLoverD: null, annex: '', source: '', asRequired: null }
     },
-    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: 0, stirrupDiameter: null, cover: 25, ln: null, leff: null, leffMode: 'auto', bearing1: null, bearing2: null, otherSupport: null,
+    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: 0, stirrupDiameter: null, cover: 25, ln: null, leff: null, leffMode: 'auto', bearing1: null, bearing2: null, bearing2Mode: 'manual', secondSupportConfirmed: false, otherSupport: null,
     lx: null, ly: null, plateWork: 'perimeter', lGeom: null, freeLd: null, freeExtension: null,
     fck: 25, fctm: 2.6, fctk: 1.8, fyk: 500, Es: 200000, gc: 1.5, gs: 1.15, acc: 1, act: 1,
     eta1: 1, alphas: [1, 1, 1, 1, 1], aggregate: 16, round: 10, unify: true,
@@ -48,6 +48,8 @@
     check(p.b === 1000, 'Obsługiwane jest pasmo b = 1000 mm.');
     check(['one-way','perimeter','corners'].includes(p.plateWork ?? 'perimeter'), 'Wybierz prawidłowy schemat płyty.');
     check(['auto','manual'].includes(p.leffMode ?? 'manual'), 'Tryb l_eff musi być automatyczny lub ręczny.');
+    check(['auto-overlap','manual'].includes(p.bearing2Mode ?? 'manual'), 'Źródło t₂ musi być automatyczne lub ręczne.');
+    check(p.secondSupportConfirmed === undefined || typeof p.secondSupportConfirmed === 'boolean', 'Potwierdzenie tożsamości drugiego oparcia musi być logiczne.');
     for (const key of ['h', 'cover', 'fck', 'fctm', 'fctk', 'fyk', 'Es', 'gc', 'gs', 'acc', 'act', 'round', 'aggregate']) {
       check(known(p[key]) && p[key] > 0, key + ' musi być dodatnie.');
     }
@@ -502,15 +504,19 @@
     if (errors.length) return { errors };
     const supportOverlap = [raw.wall, raw.ringWidth, raw.wallOffset].every(known)
       ? Math.max(0, Math.min(raw.ringWidth, raw.wallOffset + raw.wall) - Math.max(0, raw.wallOffset)) : null;
-    const supportBearingStatus = supportOverlap === null || !known(raw.bearing2) ? REVIEW :
-      Math.abs(raw.bearing2 - supportOverlap) <= 1e-10 * Math.max(1, Math.abs(supportOverlap)) ? PASS : FAIL;
-    const autoSpanCandidate = raw.edges.includes('support') && raw.simple && known(raw.ln) && known(raw.bearing1) && known(raw.bearing2)
-      ? raw.ln + Math.min(raw.h/2,raw.bearing1/2) + Math.min(raw.h/2,raw.bearing2/2) : null;
+    const bearing2Mode = raw.bearing2Mode ?? 'manual';
+    const identityConfirmed = raw.secondSupportConfirmed === true;
+    const derivedBearing2 = bearing2Mode === 'auto-overlap' && identityConfirmed && supportOverlap > 0 ? supportOverlap : null;
+    const appliedBearing2 = bearing2Mode === 'auto-overlap' ? derivedBearing2 : raw.bearing2;
+    const supportBearingStatus = supportOverlap === null || supportOverlap <= 0 || !known(appliedBearing2) ? (supportOverlap === 0 ? FAIL : REVIEW) :
+      Math.abs(appliedBearing2 - supportOverlap) <= 1e-10 * Math.max(1, Math.abs(supportOverlap)) ? PASS : FAIL;
+    const autoSpanCandidate = raw.edges.includes('support') && raw.simple && supportBearingStatus === PASS && known(raw.ln) && known(raw.bearing1) && known(appliedBearing2)
+      ? raw.ln + Math.min(raw.h/2,raw.bearing1/2) + Math.min(raw.h/2,appliedBearing2/2) : null;
     // A contradictory real support geometry must not be silently used as t₂.
     const autoSpan = supportBearingStatus === FAIL ? null : autoSpanCandidate;
     const leffMode = raw.leffMode ?? 'manual';
     const appliedSpan = leffMode === 'manual' ? raw.leff : autoSpan;
-    const p = { ...raw, leffMode, leff: appliedSpan };
+    const p = { ...raw, bearing2Mode, bearing2: appliedBearing2, leffMode, leff: appliedSpan };
     const chord = chodor(raw);
     const common = recorder();
     let spanGeometry = REVIEW;
@@ -750,7 +756,7 @@
       ...(edge.id === 'support' ? [supportExtensionGeometryStatus] : [])
     ]) }));
     const status = mergeStatus([spanCapacityStatus, ...finalEdges.map(edge => edge.status)]);
-    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, supportBearingStatus, edges: finalEdges, chodor: chord, status };
+    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, edges: finalEdges, chodor: chord, status };
   }
 
   const SGUSources = {
