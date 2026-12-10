@@ -2,8 +2,8 @@
 
 **Branch:** `feat/geometry-auto-dependencies`
 **PR base:** `feat/slab-deflection-sgu` at `aa423b640bc0639d4a1fe6cb4b6f687dac4eaccf`
-**Tested application source SHA:** `764ae1394b270dd655c62839af46f4536b1f85ea`
-**Candidate archive SHA-256:** `83a6eba901f15c643cb37f5f69929ecc6e8c9b7843ebced1064ac295f81dcc0e`
+**Tested application source SHA:** `2c81dd4dac0904a67b4526411435d154ff24ccd8`
+**Candidate archive SHA-256:** `b77f092efd36cb6274b8797baeab087d886caaad5e10c95b305cf33300b38c43`
 
 ## Delivered
 
@@ -15,14 +15,14 @@
 
 ## Task status
 
-A1-G01 through A1-G09 are DONE / READY FOR REVIEW (9/10, 90%). A1-G10 is HANDOFF READY. Independent engineering acceptance is still pending; the candidate is not marked accepted.
+A1-G01 through A1-G10 are DONE / READY FOR REVIEW (10/10, 100%). Independent engineering acceptance is still pending; the candidate is not marked accepted.
 
 ## Changed files from the accepted base
 
 - `docs/EC2-szablon-wywolania-v8.svg`
 - `review/issue-9/dependency-map.md`
 - `review/issue-9/HANDOFF.md`
-- `review/issue-9/ec2-concrete-calculator-candidate-764ae13.zip`
+- `review/issue-9/ec2-concrete-calculator-candidate-2c81dd4.zip`
 - `scripts/browser.cjs`
 - `scripts/check-offline-zip.cjs`
 - `src/core.js`
@@ -34,14 +34,14 @@ A1-G01 through A1-G09 are DONE / READY FOR REVIEW (9/10, 90%). A1-G10 is HANDOFF
 
 ## Verification
 
-- Exact application source SHA `764ae1394b270dd655c62839af46f4536b1f85ea`: Actions push run [48607554411](https://github.com/nksnssns-sudo/EC2-Concrete-Calculator/actions/runs/48607554411) and PR run [48607577146](https://github.com/nksnssns-sudo/EC2-Concrete-Calculator/actions/runs/48607577146) — both unit and browser jobs SUCCESS. No equivalent local full-suite rerun.
+- Exact application source SHA `2c81dd4dac0904a67b4526411435d154ff24ccd8`: Actions push run [48608632837](https://github.com/nksnssns-sudo/EC2-Concrete-Calculator/actions/runs/48608632837) and PR run [48608646988](https://github.com/nksnssns-sudo/EC2-Concrete-Calculator/actions/runs/48608646988) were running at handoff preparation; final status is recorded in the Issue #9 checkpoint. No equivalent local full-suite rerun.
 - On that exact source SHA in an isolated temporary tree: `npm run package:beta`, `npm run build:site`, `node scripts/check-offline-zip.cjs <zip>`, `unzip -t <zip>` — PASS. Site runtime copies matched source files byte-for-byte; extracted ZIP launched Chromium, calculated, loaded SGN/Stage B/SVG, and made zero external requests.
 - `node --test test/core.test.js` 42/42 and `npm run test:browser` passed locally at their targeted checkpoints; see Issue #9 checkpoint comments for commits and exact scope.
 - `git diff --check` passed at the checkpoints.
 
 ## Boundaries and limitations
 
-- Independent review found duplicate UI calculations of `a₁/a₂` and the free-edge proposal. The fix returns these from core, makes the SVG consume those results, adds regression tests, and separates formula rows to avoid overflow. The revised source SHA passes the full Actions checks above; the independent reviewer was asked to confirm closure of the finding.
+- Independent review found duplicate UI calculations of `a₁/a₂` and the free-edge proposal. The fix returns these from core, makes the SVG consume those results, adds regression tests, and separates formula rows to avoid overflow. The revised source SHA has full Actions checks pending at handoff preparation. Independent follow-up confirmed the zero-overlap case correctly remains failed (`t₂ nieprzyjęte`) even when the confirmation flag is set; browser regression covers it.
 
 - Agent 2's SGU/Stage B formulas were not edited. Agent 3's independent engineering audit remains required; no independent acceptance is claimed here.
 - Existing engineering assumptions and declared limitations remain. The application is not certified or a complete structural design and must not be presented as an overall structural PASS.
