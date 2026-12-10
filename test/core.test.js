@@ -255,7 +255,7 @@ test('SVG uses calculated local routes, mirrors supported edge, and marks unknow
   const incomplete=make('free',{ringHeight:null});
   incomplete.p.geometry.free.bottom.basic.centerY=null;
   svg=incomplete.svg();
-  assert.match(svg,/Brak danych trasy — nie narysowano geometrii/);
+  assert.match(svg,/Brak kompletnych danych trasy — nie narysowano ścieżki/);
   assert.doesNotMatch(svg,/<path data-shape="bend90"/);
   const failed=make('free');
   failed.p.geometry.free.bottom.basic.envelope='fail';
@@ -319,29 +319,38 @@ test('nested table of contents links every operation for both and single-edge re
   require('../src/report');
   for (const edges of [['free','support'],['free'],['support']]) {
     const result = calculate(input({edges}));
-    const report = global.EC2Report.html(result);
-    const ids = [...report.matchAll(/\sid="([^"]+)"/g)].map(match=>match[1]);
-    assert.equal(new Set(ids).size,ids.length);
-    const links = [...report.matchAll(/href="#([^"]+)"/g)].map(match=>match[1]);
-    for (const edge of result.edges) {
-      const section = edge.id==='free'?'3':'4';
-      for (let i=0;i<edge.layers.length;i++) {
-        const prefix=section+'.'+(i+1);
-        assert.ok(links.includes('r'+prefix));
-        edge.layers[i].entries.forEach((item,index)=>{
-          const destination='r'+prefix+'.'+(index+1);
+    for (const live of [false,true]) {
+      const report = global.EC2Report.html(result,live);
+      const ids = [...report.matchAll(/\sid="([^"]+)"/g)].map(match=>match[1]);
+      assert.equal(new Set(ids).size,ids.length);
+      const links = [...report.matchAll(/href="#([^"]+)"/g)].map(match=>match[1]);
+      for (const edge of result.edges) {
+        const section = edge.id==='free'?'3':'4';
+        for (let i=0;i<edge.layers.length;i++) {
+          const prefix=section+'.'+(i+1);
+          assert.ok(links.includes('r'+prefix));
+          edge.layers[i].entries.forEach((item,index)=>{
+            const destination='r'+prefix+'.'+(index+1);
+            assert.ok(ids.includes(destination),item.title);
+            assert.ok(links.includes(destination),item.title);
+          });
+        }
+        [...edge.geometry,...edge.checks].forEach((item,index)=>{
+          const destination='r'+section+'.3.'+(index+1);
           assert.ok(ids.includes(destination),item.title);
           assert.ok(links.includes(destination),item.title);
         });
       }
-      [...edge.geometry,...edge.checks].forEach((item,index)=>{
-        const destination='r'+section+'.3.'+(index+1);
-        assert.ok(ids.includes(destination),item.title);
-        assert.ok(links.includes(destination),item.title);
-      });
+      for(const link of links) assert.ok(ids.includes(link),link);
+      const toc=report.slice(report.indexOf('<section id="r7"'),report.indexOf('<section id="r8"'));
+      const tocOrder=[...toc.matchAll(/<li><a href="#r([1-8])">/g)].map(match=>Number(match[1]));
+      const expected=[1,2,...(edges.includes('free')?[3]:[]),...(edges.includes('support')?[4]:[]),5,6,7,8];
+      assert.deepEqual(tocOrder,expected,`numeric TOC order, live=${live}, edges=${edges}`);
+      assert.match(toc,/href="#r2\.1"/,'common operations are linked');
+      assert.match(toc,/href="https:\/\/www\.romatrestrutture\.eu/,'EN source is linked from TOC');
+      assert.match(toc,/href="https:\/\/chodor-projekt\.net/,'Chodor source is linked from TOC');
+      assert.ok(report.indexOf('id="r7"')<report.indexOf('id="r8"'));
     }
-    for(const link of links) assert.ok(ids.includes(link),link);
-    assert.ok(report.indexOf('id="r7"')<report.indexOf('id="r8"'));
   }
 });
 

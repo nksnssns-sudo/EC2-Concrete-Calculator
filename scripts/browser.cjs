@@ -47,12 +47,26 @@ async function run() {
     }
     await importData(fixture);
     assert.match(await page.locator('#summary').innerText(),/360/);
+    const freeLayout=await page.locator('#drawing svg').evaluate(svg=>{
+      const box=selector=>svg.querySelector(selector).getBBox();
+      const foot=box('[data-label="section-footnote-free"]'),heading=box('[data-label="plan-title-free-top"]');
+      return {clearance:heading.y-(foot.y+foot.height),routes:[...svg.querySelectorAll('[data-section-route="free"]')].map(path=>path.getAttribute('data-start-x')),
+        basic:[...svg.querySelectorAll('[data-plan-type="basic"][data-edge="free"][data-layer="top"]')].map(bar=>Number(bar.getAttribute('data-position-mm'))),
+        added:[...svg.querySelectorAll('[data-plan-type="added"][data-edge="free"][data-layer="top"]')].map(bar=>Number(bar.getAttribute('data-position-mm')))};
+    });
+    assert.ok(freeLayout.clearance>=10,'section footnote must clear the following plan heading');
+    assert.ok(freeLayout.routes.includes('40'),'section draws anchorage at the calculated start coordinate');
+    assert.deepEqual(freeLayout.basic,[0,400,800]);
+    assert.deepEqual(freeLayout.added,[200,600]);
     await page.locator('#drawing svg').screenshot({path:path.join(out,'free-edge.png')});
     const popupEvent = page.waitForEvent('popup');
     await page.locator('#details').click();
     const popup = await popupEvent;
     await popup.locator('math').first().waitFor();
     assert.match(await popup.locator('main').innerText(),/l_b,rqd/);
+    const tocOrder=()=>popup.locator('#r7 > ul > li > a').evaluateAll(anchors=>anchors.map(a=>Number(a.textContent.match(/^(\d+)/)[1])));
+    assert.deepEqual(await tocOrder(),[1,2,3,5,6,7,8]);
+    assert.ok(await popup.locator('#r7 a[href="#r2.1"]').count()>0,'common report operations are linked');
     const toc = popup.getByRole('link',{name:'3 Krawędź swobodna'});
     await toc.click();
     assert.ok(await popup.locator('#r3').isVisible());
@@ -63,7 +77,11 @@ async function run() {
       assert.equal(await item.failure(),null);
       return fs.readFile(await item.path());
     };
-    assert.match((await downloaded('html')).toString(),/<math/);
+    const exportedHtml=(await downloaded('html')).toString();
+    assert.match(exportedHtml,/<math/);
+    assert.match(exportedHtml,/href="https:\/\/www\.romatrestrutture\.eu/);
+    const tocHtml=exportedHtml.slice(exportedHtml.indexOf('<section id="r7"'),exportedHtml.indexOf('<section id="r8"'));
+    assert.deepEqual([...tocHtml.matchAll(/<li><a href="#r([1-8])">/g)].map(match=>Number(match[1])),[1,2,3,5,6,7,8]);
     const freeSvg=(await downloaded('svg')).toString();
     assert.match(freeSvg,/xmlns="http:\/\/www.w3.org\/2000\/svg"/);
     assert.match(freeSvg,/data-shape="bend90" data-edge="free"/);
@@ -79,11 +97,19 @@ async function run() {
     await importData({...json.input,edges:['support']});
     assert.match(await page.locator('#summary').innerText(),/120/);
     assert.match(await popup.locator('main').innerText(),/4 Podpora skrajna/);
+    assert.deepEqual(await tocOrder(),[1,2,4,5,6,7,8]);
+    const supportLayout=await page.locator('#drawing svg').evaluate(svg=>{
+      const foot=svg.querySelector('[data-label="section-footnote-support"]').getBBox();
+      const heading=svg.querySelector('[data-label="plan-title-support-top"]').getBBox();
+      return heading.y-(foot.y+foot.height);
+    });
+    assert.ok(supportLayout>=10,'supported section footnote must clear the next heading');
     const supportSvg=(await downloaded('svg')).toString();
     assert.match(supportSvg,/data-shape="bend90" data-edge="support"/);
     assert.match(supportSvg,/data-sweep="1"/);
     assert.match(supportSvg,/zakres \[-25; 275\] mm/);
     assert.match(supportSvg,/EN 1992-1-1:2004/);
+    assert.match(supportSvg,/oś przyjęta z c_nom od góry = 209 mm/);
     await page.locator('#drawing svg').screenshot({path:path.join(out,'supported-edge.png')});
     await page.setViewportSize({width:390,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
@@ -96,7 +122,7 @@ async function run() {
     incomplete.geometry.support.bottom.basic.centerY=null;
     await importData(incomplete);
     const incompleteSvg=(await downloaded('svg')).toString();
-    assert.match(incompleteSvg,/Brak danych trasy — nie narysowano geometrii/);
+    assert.match(incompleteSvg,/Brak kompletnych danych trasy — nie narysowano ścieżki/);
     assert.doesNotMatch(incompleteSvg,/<path data-shape="bend90" data-edge="support"/);
     const failed={...structuredClone(json.input),edges:['support']};
     failed.geometry.support.bottom.basic.envelope='fail';

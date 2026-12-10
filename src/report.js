@@ -52,17 +52,27 @@
       const [, name] = sections.find(s => s[0] === id);
       return '<section id="r' + id + '"><h2>' + id + ' ' + name + '</h2>' + body + '</section>';
     }
-    const toc = result.edges.map(edge => {
+    const tocEdge = edge => {
       const id = edge.id === 'free' ? '3' : '4';
-      return '<li><a href="#r'+id+'">'+id+' '+(id==='3'?'Krawędź swobodna':'Podpora skrajna')+'</a><ul>' + edge.layers.map((layer,i) => {
+      const titleText=id==='3'?'Krawędź swobodna':'Podpora skrajna';
+      return '<li><a href="#r'+id+'">'+id+' '+titleText+'</a><ul>' + edge.layers.map((layer,i) => {
         const prefix=id+'.'+(i+1), name=layerName(layer.key).toLowerCase();
         return '<li><a href="#r'+prefix+'">'+prefix+' Zbrojenie '+name+'</a>'+tocLinks(layer.entries,prefix)+'</li>';
       }).join('')+'<li><a href="#r'+id+'.3">'+id+'.3 Geometria i zakres kontroli</a>'+tocLinks([...edge.geometry,...edge.checks],id+'.3')+'</li></ul></li>';
-    }).join('');
+    };
     const edgeSections = result.edges.map(edge => {
       const id=edge.id==='free'?'3':'4';
       return section(id, edge.layers.map((layer,i) => '<h3 id="r'+id+'.'+(i+1)+'">'+id+'.'+(i+1)+' Zbrojenie '+layerName(layer.key).toLowerCase()+'</h3>'+operations(layer.entries,id+'.'+(i+1))).join('')+'<h3 id="r'+id+'.3">'+id+'.3 Geometria i zakres kontroli</h3>'+operations([...edge.geometry,...edge.checks],id+'.3'));
     }).join('');
+    const tocItems = [
+      '<li><a href="#r1">1 Dane wejściowe</a></li>',
+      '<li><a href="#r2">2 Podstawa normowa i założenia</a>'+tocLinks(result.common,'2')+'</li>',
+      ...[...result.edges].sort((a,b)=>a.id.localeCompare(b.id)).map(tocEdge),
+      '<li><a href="#r5">5 Zestawienie wyników</a></li>',
+      '<li><a href="#r6">6 Wnioski</a></li>',
+      '<li><a href="#r7">7 Spis treści</a></li>',
+      '<li><a href="#r8">8 Źródła</a><ul>'+sources.map(([name,url])=>'<li><a href="'+url+'">'+esc(name)+'</a></li>').join('')+'</ul></li>'
+    ].join('');
     return '<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>Raport · Kalkulator EC2</title><style>' + reportCss + '</style><body><main><h1>Obliczenia krawędzi płyty</h1>' +
       (live ? '<button id="print">Drukuj</button> <button id="copy">Kopiuj raport i wzory</button> <output id="feedback"></output>' : '') +
@@ -73,7 +83,7 @@
       edgeSections + section('5',summary(result) + svg(result)) +
       section('6',result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
         '<p>Wyniki odnoszą się do wskazanych lokalnych modeli. Przed zastosowaniem sprawdź obciążenia, SGU, ścinanie, skręcanie i detal na podstawie projektu.</p>') +
-      section('7','<ul>'+sections.filter(([id])=>!['3','4','7','8'].includes(id)).map(([id,name])=>'<li><a href="#r'+id+'">'+id+' '+name+'</a>'+ (id==='2'?tocLinks(result.common,'2'):'')+'</li>').join('')+toc+'</ul>') +
+      section('7','<ul>'+tocItems+'</ul>') +
       section('8','<ul>'+sources.map(([name,url])=>'<li><a href="'+url+'">'+name+'</a></li>').join('')+'</ul>') +
       '</main></body></html>';
   }
