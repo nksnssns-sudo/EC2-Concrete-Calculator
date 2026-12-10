@@ -66,12 +66,23 @@ async function run() {
     assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
     assert.equal(await page.getByLabel('Grubość h [mm]').inputValue(),String(fixture.h));
     await importData(fixture);
+    assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','inactive B edge has no stale extension dimension');
     assert.equal(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none',
       'template example rods are not presented as validated anchorage routes');
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1010');
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('width'),'120');
     assert.equal(await page.locator('#reference-section #ring-left').getAttribute('height'),'120');
     assert.equal(await page.locator('#reference-section #slab-section').getAttribute('height'),'96');
+    const supportedPreview={...structuredClone(fixture),edges:['support'],leffMode:'manual',leff:5000,extension:700,lGeom:800,
+      simple:true,partial:true,wall:250,wallOffset:200,bearing1:240,bearing2:50};
+    await importData(supportedPreview);
+    assert.match(await page.locator('#extension-field-1').textContent(),/0,2 × 5000 = 1000 mm/);
+    assert.match(await page.locator('#upper-extension-dimension').textContent(),/lₛ,przyj = 700 mm/);
+    await page.getByLabel('B · zasięg przyjęty od lica [mm]').fill('');
+    await page.getByLabel('B · zasięg przyjęty od lica [mm]').dispatchEvent('input');
+    assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','empty adopted extension clears the dimension instead of retaining 700 mm');
+    assert.equal(await page.locator('#diagram-svg').isDisabled(),false,'valid incomplete data may export a current SVG with its review status');
+    await importData(fixture);
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
@@ -85,11 +96,10 @@ async function run() {
     await page.getByLabel('Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]').fill('3760');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/l_geom = 3760 mm/);
-    page.once('dialog',dialog=>dialog.accept('4000'));
     await page.locator('#free-upper-extension-dimension').click();
     assert.equal(await page.getByLabel('A · l_d dla jawnego założenia 0,2·l_d [mm]').inputValue(),'4000');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
-    assert.match(await page.locator('#interactive-diagram').innerText(),/lₛ,free = 800 mm/);
+    assert.match(await page.locator('#interactive-diagram').innerText(),/lₛ,free,przyj = 800 mm/);
     const ec2BeforeChodor=await page.locator('#summary').innerText();
     await page.locator('#fields details').filter({hasText:'Plan płyty — Chodor'}).locator('summary').click();
     await page.getByLabel('lₓ — wymiar X dla Chodora [mm]').fill('6000');
@@ -105,6 +115,9 @@ async function run() {
     assert.match(await page.locator('#interactive-diagram').innerText(),/NIE DOTYCZY/);
     await page.getByLabel('Schemat płyty').selectOption('perimeter');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    await page.locator('#plate-plan-chodor text[y="263"]').click();
+    assert.equal(await page.getByLabel('Schemat płyty').inputValue(),'corners','the corner option is selectable in the SVG');
+    await page.getByLabel('Schemat płyty').selectOption('perimeter');
     assert.ok(await page.locator('#interactive-diagram svg').count());
     await page.locator('#interactive-diagram svg').screenshot({path:path.join(out,'interactive-desktop.png')});
     const diagramSvg=await downloaded('diagram-svg');
@@ -114,10 +127,10 @@ async function run() {
     assert.equal(diagramPng.readUInt32BE(16),1200);
     assert.equal(diagramPng.readUInt32BE(20),1732);
     await fs.writeFile(path.join(out,'interactive-desktop.png'),diagramPng);
-    page.once('dialog',dialog=>dialog.accept('10'));
     await page.locator('#stirrups-field-1').click();
-    assert.equal(await page.getByLabel('Średnica strzemion [mm]').inputValue(),'10');
-    assert.match(await page.locator('#message').innerText(),/Zmieniono dane/);
+    assert.match(await page.locator('#message').innerText(),/Otworzono podpisane pole/);
+    await page.getByLabel('Średnica strzemion [mm]').fill('10');
+    await page.getByLabel('Średnica strzemion [mm]').dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/Ø strzemion = 10 mm/);
     await page.setViewportSize({width:390,height:844});
@@ -204,6 +217,7 @@ async function run() {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     await page.getByLabel('Grubość h [mm]').fill('30');
     assert.equal(await page.locator('#results').isVisible(),false);
+    assert.equal(await page.locator('#diagram-svg').isDisabled(),true,'invalid input blocks diagram export');
     assert.match(await popup.locator('body').innerText(),/Oblicz ponownie/);
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#message').innerText(),/otulin/);

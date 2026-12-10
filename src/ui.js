@@ -25,6 +25,7 @@
       if (type === 'select') for (const [value,name] of opts) control.add(new Option(name,value));
       else control.type = type === 'list' ? 'text' : type;
       if (type === 'number') control.step = 'any';
+      if (key === 'b') { control.readOnly = true; control.setAttribute('aria-readonly','true'); }
       row.className = type === 'checkbox' ? 'check' : '';
       row.append(...(type === 'checkbox' ? [control,label] : [label,control]));
       grid.append(row);
@@ -144,27 +145,27 @@
     if (!host.querySelector('svg')) host.innerHTML = EC2Template;
     const svg = host.querySelector('svg');
     const putText = (id, value) => { const node = svg.querySelector('#'+id+' text'); if (node) node.textContent = value; };
-    const axis = bar => bar.axis ?? (input.cover + bar.phi / 2);
+    const axis = bar => Number.isFinite(bar.axis) ? bar.axis : Number.isFinite(input.cover) && Number.isFinite(bar.phi) ? input.cover + bar.phi / 2 : null;
     putText('ring-field-1', 'b_w = '+valueText(input.ringWidth)+' mm');
     putText('ring-field-2', 'h_w = '+valueText(input.ringHeight)+' mm');
     putText('top-field-1', 'Ø'+valueText(input.top.phi)+' / '+valueText(input.top.spacing)+' mm');
-    putText('top-field-2', 'oś = '+valueText(axis(input.top))+' mm');
+    putText('top-field-2', 'oś = '+(Number.isFinite(input.top.axis) ? valueText(axis(input.top)) : valueText(input.cover)+' + '+valueText(input.top.phi)+'/2 = '+valueText(axis(input.top)))+' mm');
     putText('bottom-field-1', 'Ø'+valueText(input.bottom.phi)+' / '+valueText(input.bottom.spacing)+' mm');
-    putText('bottom-field-2', 'oś = '+valueText(axis(input.bottom))+' mm');
+    putText('bottom-field-2', 'oś = '+(Number.isFinite(input.bottom.axis) ? valueText(axis(input.bottom)) : valueText(input.cover)+' + '+valueText(input.bottom.phi)+'/2 = '+valueText(axis(input.bottom)))+' mm');
     putText('slab-field-1', 'h = '+valueText(input.h)+' mm');
     putText('slab-field-2', 'c_nom = '+valueText(input.cover)+' mm');
     putText('stirrups-field-1', 'Ø strzemion = '+valueText(input.stirrupDiameter)+' mm');
     putText('wall-field-1', 'b ściany = '+valueText(input.wall)+' mm');
     putText('wall-field-2', 'przesunięcie = '+valueText(input.wallOffset)+' mm');
     putText('span-input-field-1', 'l_n = '+valueText(input.ln)+' mm');
-    putText('span-input-field-2', 't₂ = '+valueText(input.otherSupport)+' mm');
+    putText('span-input-field-2', 't₁='+valueText(input.bearing1)+'; t₂='+valueText(input.bearing2)+' mm');
     putText('span-effective-field-2', 'l_eff ręczne = '+valueText(input.leff)+' mm');
     putText('extension-field-2', 'lₛ przyjęte = '+valueText(input.extension)+' mm');
     putText('geometric-length', 'l_geom = '+valueText(input.lGeom)+' mm');
     const freeBase=Number.isFinite(input.freeLd)?0.2*input.freeLd:null;
     const freeAdopted=Math.max(freeBase??-Infinity,input.freeExtension??-Infinity);
     const freeDim=svg.querySelector('#free-upper-extension-dimension');
-    if(freeDim) { freeDim.dataset.fields='freeLd'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free = '+valueText(Number.isFinite(freeAdopted)?freeAdopted:null)+' mm †';label.setAttribute('class','default-value');} }
+    if(freeDim) { freeDim.dataset.fields='freeLd freeExtension'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free,przyj = '+valueText(Number.isFinite(freeAdopted)?freeAdopted:null)+' mm †';label.setAttribute('class','default-value');} }
     const ref=svg.querySelector('#reference-section');
     if(ref) {
       for(const path of ref.querySelectorAll('path')) {
@@ -195,7 +196,8 @@
       });
       innerRings.forEach((node,index)=>{
         if(!node)return; node.style.display=ringKnown&&ringWidthPx>20&&ringHeightPx>20?'':'none';
-        if(ringKnown){node.setAttribute('x',(index?1020:180-ringWidthPx)+10);node.setAttribute('width',Math.max(0,ringWidthPx-20));node.setAttribute('height',Math.max(0,ringHeightPx-20));}
+        const coverPx=Number.isFinite(input.cover)&&input.cover>=0?input.cover*pxPerMm:null;
+        if(ringKnown&&coverPx!==null){node.setAttribute('x',(index?1020:180-ringWidthPx)+coverPx);node.setAttribute('y',270+coverPx);node.setAttribute('width',Math.max(0,ringWidthPx-2*coverPx));node.setAttribute('height',Math.max(0,ringHeightPx-2*coverPx));}
       });
       const thickness=svg.querySelector('#plate-thickness-dimension');
       if(thickness&&Number.isFinite(input.h)) {
@@ -232,26 +234,36 @@
     const dimension=svg.querySelector('#geometric-length');
     if(dimension) for(const path of dimension.querySelectorAll('path')) path.style.display=Number.isFinite(input.lGeom)&&Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)?'':'none';
     const geom = calculated?.common?.find(entry => entry.title.includes('Rozpiętość w schemacie'));
-    putText('span-effective-field-1', 'l_eff,auto = '+valueText(geom?.value)+' mm');
+    putText('span-effective-field-1', 'l_eff,auto = '+valueText(calculated?.autoSpan)+' mm');
     const extension=calculated?.edges?.find(edge=>edge.id==='support')?.layers?.[0]?.entries?.find(entry=>entry.title==='Wymagany zasięg w przęśle');
-    putText('extension-field-1',extension?.value===null||extension?.value===undefined?'lₛ,req = brak danych; warunek 9.3.1.2(2)':'lₛ,req = 0,2 l_eff = '+valueText(extension.value)+' mm');
+    putText('extension-field-1',extension?.value===null||extension?.value===undefined?'lₛ,req = brak danych':'lₛ,req = 0,2 × '+valueText(calculated?.input?.leff)+' = '+valueText(extension.value)+' mm');
+    putText('extension-field-2', 'lₛ,przyj = '+valueText(input.extension)+' mm');
+    const spanInput=svg.querySelector('#span-input');
+    if(spanInput) spanInput.dataset.fields='ln bearing1 bearing2';
+    const spanInputField=svg.querySelector('#span-input-field-2');
+    if(spanInputField) spanInputField.dataset.fields='bearing1 bearing2';
     const rightDim=svg.querySelector('#upper-extension-dimension');
     if(rightDim) {
+      rightDim.dataset.fields='extension';
       const paths=rightDim.querySelectorAll('path');
       const wallFace=Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)&&Number.isFinite(input.ringHeight)?1020+input.wallOffset*0.4:null;
       const leftFace=wallFace!==null&&Number.isFinite(input.extension)?wallFace-input.extension*0.4:null;
-      paths.forEach(path=>path.style.display=leftFace===null?'none':'');
+      const visible=input.edges.includes('support')&&leftFace!==null;
+      rightDim.style.display=visible?'':'none';
+      paths.forEach(path=>path.style.display=visible?'':'none');
       if(leftFace!==null) {
         if(paths[0]) paths[0].setAttribute('d',`M${leftFace} 445 V495 M${wallFace} 445 V495`);
         if(paths[1]) paths[1].setAttribute('d',`M${leftFace} 489 H${wallFace}`);
         if(paths[2]) paths[2].setAttribute('d',`M${leftFace-6} 495 L${leftFace+6} 483 M${wallFace-6} 495 L${wallFace+6} 483`);
         const center=(leftFace+wallFace)/2, box=rightDim.querySelector('rect'), label=rightDim.querySelector('text');
-        if(box) box.setAttribute('x',center-141); if(label) label.setAttribute('x',center);
+        if(box) box.setAttribute('x',center-141); if(label) { label.setAttribute('x',center); label.textContent='lₛ,przyj = '+valueText(input.extension)+' mm'; }
       }
     }
     if(freeDim) {
       const paths=freeDim.querySelectorAll('path'), rightFace=Number.isFinite(freeAdopted)?180+freeAdopted*0.4:null;
-      paths.forEach(path=>path.style.display=rightFace===null?'none':'');
+      const visible=input.edges.includes('free')&&rightFace!==null;
+      freeDim.style.display=visible?'':'none';
+      paths.forEach(path=>path.style.display=visible?'':'none');
       if(rightFace!==null) {
         if(paths[0]) paths[0].setAttribute('d',`M180 445 V495 M${rightFace} 445 V495`);
         if(paths[1]) paths[1].setAttribute('d',`M180 489 H${rightFace}`);
@@ -260,14 +272,14 @@
         if(box) box.setAttribute('x',center-141); if(label) label.setAttribute('x',center);
       }
     }
-    const a1=Number.isFinite(input.bearing1)?Math.min(input.h/2,input.bearing1/2):null;
-    const a2=Number.isFinite(input.bearing2)?Math.min(input.h/2,input.bearing2/2):null;
-    putText('span-formula','a₁ = min(h/2;t₁/2) = '+(a1===null?'brak danych':valueText(a1)+' mm')+'; a₂ = min(h/2;t₂/2) = '+(a2===null?'brak danych':valueText(a2)+' mm'));
-    const total=Number.isFinite(input.ln)&&a1!==null&&a2!==null?input.ln+a1+a2:null;
+    const a1=Number.isFinite(input.bearing1)&&Number.isFinite(input.h)?Math.min(input.h/2,input.bearing1/2):null;
+    const a2=Number.isFinite(input.bearing2)&&Number.isFinite(input.h)?Math.min(input.h/2,input.bearing2/2):null;
+    putText('span-formula','a₁ = min('+valueText(input.h)+'/2; '+valueText(input.bearing1)+'/2) = '+valueText(a1)+' mm; a₂ = min('+valueText(input.h)+'/2; '+valueText(input.bearing2)+'/2) = '+valueText(a2)+' mm');
+    const total=calculated?.autoSpan ?? null;
     const spanFormula=svg.querySelector('#span-formula text:nth-of-type(2)');
     if(spanFormula) spanFormula.textContent='l_eff,auto = l_n + a₁ + a₂ = '+valueText(input.ln)+' + '+valueText(a1)+' + '+valueText(a2)+' = '+valueText(total)+' mm';
     const spanFootnote=svg.querySelector('text[x="44"][y="1108"]');
-    if(spanFootnote) spanFootnote.textContent=a1!==null&&a2!==null?'* t₁ = '+valueText(input.bearing1)+' mm; t₂ = '+valueText(input.bearing2)+' mm; h = '+valueText(input.h)+' mm. Zasięg wg §9.3.1.2(2), gdy warunek ma zastosowanie.':'* l_eff wg EC2 wymaga h oraz rzeczywistych szerokości obu oparć t₁, t₂.';
+    if(spanFootnote) spanFootnote.textContent=a1!==null&&a2!==null?'* t₁ = '+valueText(input.bearing1)+' mm; t₂ = '+valueText(input.bearing2)+' mm; h = '+valueText(input.h)+' mm. '+(calculated?.supportBearingStatus ?? 'DO SPRAWDZENIA')+'. Zasięg wg §9.3.1.2(2), gdy warunek ma zastosowanie.':'* l_eff wg EC2 wymaga h oraz rzeczywistych szerokości obu oparć t₁, t₂.';
     const freeFootnote=svg.querySelector('text[x="44"][y="1133"]');
     if(freeFootnote) freeFootnote.textContent=freeBase===null?'† LEWA: brak l_d; 0,2·l_d nie jest wyznaczone. Wartość/korekta pozostaje założeniem detalu, nie wymogiem EC2.':'† LEWA: lₛ,free = 0,2·l_d = 0,2×'+valueText(input.freeLd)+' = '+valueText(freeBase)+' mm; '+(Number.isFinite(input.freeExtension)?'korekta '+valueText(input.freeExtension)+' mm; ':'')+'założenie detalu, nie wymóg EC2.';
     for (const field of svg.querySelectorAll('text[data-fields="lx"], text[data-fields="ly"]')) {
@@ -288,6 +300,12 @@
     }
     const plan = input.plateWork === 'one-way' ? 'Jednokierunkowa — obliczenie Chodora: NIE DOTYCZY' :
       input.plateWork === 'corners' ? 'Podparcie punktowe w narożach' : 'Dwukierunkowa — podparta na obwodzie';
+    const planOptions=[['perimeter','230'],['corners','263'],['one-way','296']];
+    for(const [value,y] of planOptions) for(const node of svg.querySelectorAll('[y="'+y+'"], rect[x="513"][y="'+(Number(y)-20)+'"]')) {
+      node.dataset.fields='plateWork'; node.dataset.plateWork=value;
+      if(node.tagName==='text') node.setAttribute('aria-label','Wybierz schemat: '+node.textContent);
+      if(node.tagName==='circle') node.setAttribute('fill',input.plateWork===value?'#1659ae':'white');
+    }
     const selected=svg.querySelector('#plate-plan-chodor text[x="543"][y="230"]'); if(selected) selected.textContent=plan;
     const planNote=svg.querySelector('#plate-plan-chodor text[x="44"][y="163"]');
     if(planNote) planNote.textContent='Wybór schematu • '+(input.plateWork==='one-way'?'jednokierunkowa, kierunek '+input.direction:input.plateWork==='corners'?'cztery podpory punktowe w narożach':'dwukierunkowa, podparcie na obwodzie');
@@ -331,25 +349,24 @@
     });
   }
   function editCallout(node) {
+    if (node.dataset.plateWork) {
+      const control=controls.find(item=>item.key==='plateWork')?.control;
+      if(control) { control.value=node.dataset.plateWork; control.dispatchEvent(new Event('input',{bubbles:true})); control.focus({preventScroll:true}); }
+      return;
+    }
     const keys = node.dataset.fields.split(/\s+/).filter(Boolean);
     const entries = keys.map(key => controls.find(control => control.key === key)).filter(Boolean);
     if (!entries.length) {
       if(!keys.some(key=>key.startsWith('geometry.'))) return;
-      const detail = $('fields').querySelector('details.sub');
+      const detail = [...$('fields').querySelectorAll('details.sub')].find(item => keys.some(key => [...item.querySelectorAll('input,select')].some(control => controls.find(entry => entry.control === control)?.key.startsWith(key.replace(/\.[^.]+$/,'.')))));
       if (detail) { detail.open = true; detail.scrollIntoView({block:'center',behavior:'smooth'}); }
       $('message').textContent = 'Otworzono zaawansowane pola geometrii zakotwienia.';
       return;
     }
-    for (const entry of entries) {
-      const current = entry.type === 'checkbox' ? (entry.control.checked ? 'tak' : 'nie') : entry.control.value;
-      const answer = window.prompt('Wartość dla pola „'+entry.key+'” (puste = brak danych):', current);
-      if (answer === null) break;
-      entry.control.value = entry.type === 'checkbox' ? answer.toLowerCase() === 'tak' : answer.trim();
-      entry.control.dispatchEvent(new Event('input',{bubbles:true}));
-    }
-    renderInteractive(read());
+    const detail=entries[0].control.closest('details');
+    if(detail) { detail.open=true; detail.scrollIntoView({block:'center',behavior:'smooth'}); }
     entries[0].control.focus({preventScroll:true});
-    $('message').textContent = 'Zmieniono dane z wywołki. Zatwierdź obliczenia przyciskiem „Oblicz”.';
+    $('message').textContent = 'Otworzono podpisane pole powiązane z wywołką.';
   }
 
   function download(name,blob) {
@@ -362,6 +379,13 @@
   }
   const exportText = (name,type,text) => download(name,new Blob([text],{type}));
   const interactiveSvg = () => new XMLSerializer().serializeToString($('interactive-diagram').querySelector('svg'));
+  const setDiagramExports = enabled => ['diagram-svg','diagram-png'].forEach(id => { $(id).disabled=!enabled; });
+  const syncInteractive = () => {
+    const input=read(), preview=calculate(input);
+    renderInteractive(input,preview.errors ? null : preview);
+    setDiagramExports(!preview.errors);
+    return preview;
+  };
   $('diagram-svg').onclick = () => exportText('ec2-schemat-wywolania-v8.svg','image/svg+xml;charset=utf-8',interactiveSvg());
   $('diagram-png').onclick = async () => {
     let url;
@@ -404,6 +428,7 @@
     result = null;
     $('results').hidden = true;
     $('message').textContent = 'Dane zmienione. Oblicz ponownie.';
+    syncInteractive();
     refreshReport();
   }
   $('input').addEventListener('input',event => { if (event.target.id !== 'load') invalidate(); });
@@ -426,6 +451,7 @@
       $('summary').innerHTML = EC2Report.summary(result);
       $('drawing').innerHTML = EC2Drawing.svg(result);
       renderInteractive(read(), result);
+      setDiagramExports(true);
       $('results').hidden = false;
     }
     refreshReport();
@@ -521,5 +547,5 @@
     } finally { URL.revokeObjectURL(url); }
   };
   apply(defaults);
-  renderInteractive(defaults);
+  syncInteractive();
 })();

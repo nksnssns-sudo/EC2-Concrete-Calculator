@@ -62,7 +62,7 @@
     check(p.stirrupDiameter === null || (known(p.stirrupDiameter) && p.stirrupDiameter >= 0 && p.stirrupDiameter <= 40), 'Średnica strzemion musi wynosić 0–40 mm lub być pusta.');
     check(p.wallOffset === null || known(p.wallOffset), 'Przesunięcie ściany względem wieńca musi być liczbą lub być puste.');
     for (const key of ['dTop', 'dMin', 'zTop', 'zBottom']) check(p[key] === null || p[key] < p.h - p.cover, key + ' poza przekrojem.');
-    check(p.ln === null || p.leff === null || p.leff >= p.ln, 'l_eff nie może być mniejsze od l_n.');
+    check(p.leffMode === 'auto' || p.ln === null || p.leff === null || p.leff >= p.ln, 'l_eff nie może być mniejsze od l_n w trybie ręcznym.');
     const routeNumeric = ['startOffset','centerY','straight','tail','mandrel','coverRequired','coverActual','ab','forceAtBend'];
     for (const [edge, sides] of Object.entries(p.geometry || {})) for (const [layer, families] of Object.entries(sides || {})) for (const [family, route] of Object.entries(families || {})) {
       if (!route || typeof route !== 'object' || Array.isArray(route)) { check(false, 'Nieprawidłowa trasa (' + edge + ', ' + layer + ', ' + family + ').'); continue; }
@@ -104,9 +104,13 @@
     }
     function check(title, left, op, right, a, b, unit, source, conclusion, symbols = '') {
       const valid = known(a) && known(b);
-      const pass = valid && (op === '≥' ? a >= b : Math.abs(a - b) <= 1e-10 * Math.max(1, Math.abs(b)));
+      const pass = valid && ({
+        '≥': a >= b,
+        '≤': a <= b,
+        '=': Math.abs(a - b) <= 1e-10 * Math.max(1, Math.abs(b))
+      }[op] ?? false);
       const status = valid ? (pass ? PASS : FAIL) : REVIEW;
-      const relation = !valid ? '↔' : pass ? op : op === '≥' ? '<' : '≠';
+      const relation = !valid ? '↔' : pass ? op : op === '≥' ? '<' : op === '≤' ? '>' : '≠';
       step(title, left + ' ' + op + ' ' + right, number(a) + ' ' + relation + ' ' + number(b), null,
         unit, source, symbols || left + ' i ' + right + ' w jednostkach porównania.', {
           status, conclusion: pass ? conclusion : valid ? 'Warunek niespełniony. Skoryguj dane lub detal.' : 'Uzupełnij dane do porównania.'
@@ -485,8 +489,14 @@
     const raw = input;
     const errors = validation(raw);
     if (errors.length) return { errors };
-    const autoSpan = raw.edges.includes('support') && raw.simple && known(raw.ln) && known(raw.bearing1) && known(raw.bearing2)
+    const supportOverlap = [raw.wall, raw.ringWidth, raw.wallOffset].every(known)
+      ? Math.max(0, Math.min(raw.ringWidth, raw.wallOffset + raw.wall) - Math.max(0, raw.wallOffset)) : null;
+    const supportBearingStatus = supportOverlap === null || !known(raw.bearing2) ? REVIEW :
+      Math.abs(raw.bearing2 - supportOverlap) <= 1e-10 * Math.max(1, Math.abs(supportOverlap)) ? PASS : FAIL;
+    const autoSpanCandidate = raw.edges.includes('support') && raw.simple && known(raw.ln) && known(raw.bearing1) && known(raw.bearing2)
       ? raw.ln + Math.min(raw.h/2,raw.bearing1/2) + Math.min(raw.h/2,raw.bearing2/2) : null;
+    // A contradictory real support geometry must not be silently used as t₂.
+    const autoSpan = supportBearingStatus === FAIL ? null : autoSpanCandidate;
     const leffMode = raw.leffMode ?? 'manual';
     const appliedSpan = leffMode === 'manual' ? raw.leff : autoSpan;
     const p = { ...raw, leffMode, leff: appliedSpan };
@@ -494,16 +504,25 @@
     const common = recorder();
     let spanGeometry = REVIEW;
     if (p.edges.includes('support') && p.simple) {
+      common.step('Tożsamość drugiego oparcia dla l_eff', 't₂ = b_overlap',
+        supportOverlap === null ? 'brak potwierdzonej geometrii ściany i wieńca' : n(p.bearing2) + ' = ' + n(supportOverlap),
+        supportOverlap, 'mm', 'Geometria przekroju',
+        't₂ oznacza rzeczywistą szerokość oparcia B w rozpatrywanym kierunku. Szerokość ściany nie zastępuje tej wartości.', {
+          status: supportBearingStatus,
+          conclusion: supportBearingStatus === PASS ? 't₂ jest zgodne z geometrycznym nakładaniem ściany i wieńca.' :
+            supportBearingStatus === FAIL ? 't₂ nie odpowiada geometrycznemu nakładaniu; automatyczne l_eff nie zostanie użyte.' :
+              'Potwierdź geometrię drugiego oparcia lub podaj niezależny, uzasadniony model.'
+        });
       common.step('Rozpiętość w schemacie swobodnie podpartym', 'l_eff = l_n + a₁ + a₂; aᵢ=min(h/2;tᵢ/2)',
         n(p.ln) + ' + min(' + n(p.h/2) + '; ' + n(p.bearing1) + '/2) + min(' + n(p.h/2) + '; ' + n(p.bearing2) + '/2)',
         autoSpan, 'mm', ec('5.3.2.2, rys. 5.4'),
-        'Wymaga dwóch rzeczywistych swobodnych podpór oraz jawnych szerokości t₁ i t₂. Wolna krawędź A nie jest podporą.', {status:autoSpan===null?REVIEW:PASS});
+        'Wymaga dwóch rzeczywistych swobodnych podpór oraz jawnych szerokości t₁ i t₂. Wolna krawędź A nie jest podporą.', {status:autoSpan===null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : supportBearingStatus});
       if (p.leffMode === 'manual') {
         common.step('Ręczna rozpiętość efektywna', 'l_eff,applied = l_eff,user', n(p.leff), p.leff, 'mm', 'Dane użytkownika',
           autoSpan===null ? 'Automatyczne porównanie wymaga ln oraz dwóch rzeczywistych szerokości oparcia.' : 'Porównaj z wartością automatyczną '+n(autoSpan)+' mm.', {status:autoSpan===null?REVIEW:NA});
-        if (autoSpan !== null) spanGeometry = common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.');
+        if (autoSpan !== null) spanGeometry = mergeStatus([supportBearingStatus, common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.')]);
       } else {
-        spanGeometry = autoSpan === null ? REVIEW : PASS;
+        spanGeometry = autoSpan === null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : supportBearingStatus;
       }
     } else if (p.leffMode === 'auto') {
       common.step('Automatyczne l_eff nie ma zastosowania', 'l_eff wg §5.3.2.2 dla dwóch swobodnych podpór',
@@ -629,7 +648,8 @@
             p.spanArea === null ? 'Przyjęto A_s,prov zamiast A_s,req przy założeniu wystarczającej nośności przęsła.' :
               'A_s,req,prz — wymagane pole przęsłowe w modelu użytkownika.');
           let V = p.V === null ? null : p.V * 1000;
-          if (V === null && p.simple && p.udl && Mref !== null && p.leff !== null && spanGeometry !== FAIL) V = r.step('Siła tnąca odniesienia', 'V_ref = 4 M_ref/l_eff',
+          if (V === null && p.simple && p.udl && Mref !== null && p.leff !== null &&
+              (p.leffMode === 'manual' ? spanGeometry !== FAIL : spanGeometry === PASS)) V = r.step('Siła tnąca odniesienia', 'V_ref = 4 M_ref/l_eff',
             '4 × ' + n(Mref) + '/' + n(p.leff), 4 * Mref / p.leff, 'N/m', 'Statyka przyjętego schematu',
             'Jedno przęsło swobodnie podparte, obciążenie równomierne. V_ref jest wartością warunkową.');
           if (p.Msupport > 0) {
@@ -695,7 +715,6 @@
         { status: REVIEW, conclusion: text + ' Raport obejmuje lokalne kontrole, a nie pełny projekt konstrukcji.' });
       return { id, layers, geometry: drawings.entries, checks: edgeChecks.entries, status: mergeStatus([REVIEW, ...(!free && p.simple ? [spanGeometry] : []), ...edgeChecks.entries.map(item => item.status).filter(Boolean), ...layers.map(layer => layer.status)]) };
     });
-    const status = mergeStatus([spanCapacityStatus, ...edges.map(edge => edge.status)]);
     const chodorLog = common.step('Chodor · rozpiętość równoważna informacyjna', 'l_eff,Ch = s · l_min',
       chord.status === PASS ? n(chord.coefficient)+' × '+n(chord.min) : chord.reason, chord.leff, 'mm', 'Chodor-Projekt, tab. 1–2',
       chord.reason+' l_eff,Ch nie wpływa na EC2, M/V/F, zbrojenie, zakotwienie, l_s ani h.', {status:chord.status});
@@ -710,11 +729,16 @@
         'max('+n(freeBase)+'; '+n(p.freeExtension)+')',freeAdopted,'mm','Założenie użytkownika',
         'Korekta jest propozycją detalu; wynik pozostaje DO SPRAWDZENIA i nie jest kontrolą normową.',{status:REVIEW});
     }
-    if(p.edges.includes('free')&&freeAdopted!==null) common.check('Geometria jawnego założenia l_s,free','l_s,free','≤','l_geom',freeAdopted,p.lGeom,'mm',
-      'Geometria węzła','Sprawdza tylko, czy przyjęty zasięg mieści się między licem lewego wieńca i licem prawego muru; nie ustanawia wymogu normowego.');
-    if(p.edges.includes('support')&&p.extension!==null) common.check('Geometria zasięgu PRAWA','l_s,przyjęte','≤','l_geom',p.extension,p.lGeom,'mm',
-      'Geometria węzła','Sprawdza możliwość zmieszczenia zasięgu w podanej odległości do drugiego lica; wymagane minimum EC2 jest sprawdzane oddzielnie.');
-    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, edges, chodor: chord, status };
+    const freeGeometryStatus = p.edges.includes('free') && freeAdopted !== null ? common.check('Geometria jawnego założenia l_s,free','l_s,free','≤','l_geom',freeAdopted,p.lGeom,'mm',
+      'Geometria węzła','Sprawdza tylko, czy przyjęty zasięg mieści się między licem lewego wieńca i licem prawego muru; nie ustanawia wymogu normowego.') : NA;
+    const supportExtensionGeometryStatus = p.edges.includes('support') && p.extension !== null ? common.check('Geometria zasięgu PRAWA','l_s,przyjęte','≤','l_geom',p.extension,p.lGeom,'mm',
+      'Geometria węzła','Sprawdza możliwość zmieszczenia zasięgu w podanej odległości do drugiego lica; wymagane minimum EC2 jest sprawdzane oddzielnie.') : NA;
+    const finalEdges = edges.map(edge => ({ ...edge, status: mergeStatus([edge.status,
+      ...(edge.id === 'free' ? [freeGeometryStatus] : []),
+      ...(edge.id === 'support' ? [supportExtensionGeometryStatus] : [])
+    ]) }));
+    const status = mergeStatus([spanCapacityStatus, ...finalEdges.map(edge => edge.status)]);
+    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, supportBearingStatus, edges: finalEdges, chodor: chord, status };
   }
 
   const SGUSources = {
