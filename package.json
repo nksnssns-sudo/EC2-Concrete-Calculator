@@ -1,0 +1,15 @@
+{
+  "name": "ec2-concrete-calculator",
+  "version": "0.1.0-beta",
+  "private": true,
+  "description": "Offline beta calculator for EC2 slab edge reinforcement and anchorage",
+  "scripts": {
+    "test": "node --test",
+    "test:browser": "node scripts/browser.cjs",
+    "package:beta": "bash scripts/package-beta.sh",
+    "build:site": "bash scripts/build-site.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,156 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { chromium } = require('playwright');
+const { defaults } = require('../src/core');
+
+async function run() {
+  const out = process.env.EC2_SCREENSHOTS || await fs.mkdtemp(path.join(os.tmpdir(), 'ec2-browser-'));
+  await fs.mkdir(out,{recursive:true});
+  let executablePath=process.env.CHROMIUM;
+  if(!executablePath) for(const candidate of ['/usr/bin/chromium','/usr/bin/chromium-browser']) {
+    try { await fs.access(candidate); executablePath=candidate; break; } catch {}
+  }
+  const browser = await chromium.launch({...(executablePath?{executablePath}:{}),args:['--no-sandbox']});
+  const files = ['/index.html','/style.css','/src/core.js','/src/drawing.js','/src/report.js','/src/ui.js'];
+  const server = http.createServer(async (req,res) => {
+    if (!files.includes(req.url)) { res.writeHead(404).end(); return; }
+    const ext = path.extname(req.url);
+    const types = {'.html':'text/html','.css':'text/css','.js':'text/javascript'};
+    res.writeHead(200,{'Content-Type':types[ext]+'; charset=utf-8'});
+    res.end(await fs.readFile('.'+req.url));
+  });
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  try {
+    const context = await browser.newContext({acceptDownloads:true, viewport:{width:1150,height:850}});
+    await context.route('**/*', route => route.request().url().startsWith(origin+'/') ? route.continue() : route.abort());
+    const page = await context.newPage();
+    const errors = [];
+    context.on('page', tab => tab.on('pageerror', error => errors.push(error.message)));
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(origin+'/index.html');
+    const fixture = {...structuredClone(defaults), edges:['free'], freeModel:true, sameStress:true, simple:true,
+      partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
+      dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
+    fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
+    fixture.Msupport=0; fixture.FsupportBottom=100;
+    const down={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
+    fixture.geometry.free.bottom.basic={...down};
+    fixture.geometry.free.top.basic={shape:'straight',startOffset:40,centerY:40,straight:150};
+    fixture.geometry.free.top.added={shape:'straight',startOffset:40,centerY:50,straight:150};
+    fixture.geometry.support.bottom.basic={...down,direction:'up',centerY:220};
+    fixture.geometry.support.top.basic={shape:'straight',startOffset:40,centerY:40,straight:150};
+    async function importData(input) {
+      await page.locator('#load').setInputFiles({name:'input.json',mimeType:'application/json',
+        buffer:Buffer.from(JSON.stringify({version:1,input}))});
+      await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('Dane wczytane'));
+      await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+      await page.locator('#results h2').waitFor();
+    }
+    await importData(fixture);
+    assert.match(await page.locator('#summary').innerText(),/360/);
+    const freeLayout=await page.locator('#drawing svg').evaluate(svg=>{
+      const box=selector=>svg.querySelector(selector).getBBox();
+      const foot=box('[data-label="section-footnote-free"]'),heading=box('[data-label="plan-title-free-top"]');
+      return {clearance:heading.y-(foot.y+foot.height),routes:[...svg.querySelectorAll('[data-section-route="free"]')].map(path=>path.getAttribute('data-start-x')),
+        basic:[...svg.querySelectorAll('[data-plan-type="basic"][data-edge="free"][data-layer="top"]')].map(bar=>Number(bar.getAttribute('data-position-mm'))),
+        added:[...svg.querySelectorAll('[data-plan-type="added"][data-edge="free"][data-layer="top"]')].map(bar=>Number(bar.getAttribute('data-position-mm')))};
+    });
+    assert.ok(freeLayout.clearance>=10,'section footnote must clear the following plan heading');
+    assert.ok(freeLayout.routes.includes('40'),'section draws anchorage at the calculated start coordinate');
+    assert.deepEqual(freeLayout.basic,[0,400,800]);
+    assert.deepEqual(freeLayout.added,[200,600]);
+    await page.locator('#drawing svg').screenshot({path:path.join(out,'free-edge.png')});
+    const popupEvent = page.waitForEvent('popup');
+    await page.locator('#details').click();
+    const popup = await popupEvent;
+    await popup.locator('math').first().waitFor();
+    assert.match(await popup.locator('main').innerText(),/l_b,rqd/);
+    const tocOrder=()=>popup.locator('#r7 > ul > li > a').evaluateAll(anchors=>anchors.map(a=>Number(a.textContent.match(/^(\d+)/)[1])));
+    assert.deepEqual(await tocOrder(),[1,2,3,5,6,7,8]);
+    assert.ok(await popup.locator('#r7 a[href="#r2.1"]').count()>0,'common report operations are linked');
+    const toc = popup.getByRole('link',{name:'3 Krawędź swobodna'});
+    await toc.click();
+    assert.ok(await popup.locator('#r3').isVisible());
+    const downloaded = async id => {
+      const promise=page.waitForEvent('download');
+      await page.locator('#'+id).click();
+      const item=await promise;
+      assert.equal(await item.failure(),null);
+      return fs.readFile(await item.path());
+    };
+    const exportedHtml=(await downloaded('html')).toString();
+    assert.match(exportedHtml,/<math/);
+    assert.ok(exportedHtml.includes('https://usingeurocodes.com/'));
+    assert.match(exportedHtml,/href="https:\/\/www\.romatrestrutture\.eu/);
+    const tocHtml=exportedHtml.slice(exportedHtml.indexOf('<section id="r7"'),exportedHtml.indexOf('<section id="r8"'));
+    assert.deepEqual([...tocHtml.matchAll(/<li><a href="#r([1-8])">/g)].map(match=>Number(match[1])),[1,2,3,5,6,7,8]);
+    const freeSvg=(await downloaded('svg')).toString();
+    assert.match(freeSvg,/xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    assert.match(freeSvg,/data-shape="bend90" data-edge="free"/);
+    assert.match(freeSvg,/data-sweep="1"/);
+    const png=await downloaded('png');
+    assert.equal(png.subarray(1,4).toString(),'PNG');
+    assert.equal(png.readUInt32BE(16),1080);
+    assert.ok(png.readUInt32BE(20)>2000);
+    const json=JSON.parse(await downloaded('save'));
+    assert.equal(json.input.Mspan,32.55);
+    assert.equal(json.input.FsupportBottom,100);
+    assert.equal(json.input.T,null);
+    assert.equal(json.input.N,0);
+    await importData({...json.input,edges:['support']});
+    assert.match(await page.locator('#summary').innerText(),/120/);
+    assert.match(await popup.locator('main').innerText(),/4 Podpora skrajna/);
+    assert.deepEqual(await tocOrder(),[1,2,4,5,6,7,8]);
+    const supportLayout=await page.locator('#drawing svg').evaluate(svg=>{
+      const foot=svg.querySelector('[data-label="section-footnote-support"]').getBBox();
+      const heading=svg.querySelector('[data-label="plan-title-support-top"]').getBBox();
+      return heading.y-(foot.y+foot.height);
+    });
+    assert.ok(supportLayout>=10,'supported section footnote must clear the next heading');
+    const supportSvg=(await downloaded('svg')).toString();
+    assert.match(supportSvg,/data-shape="bend90" data-edge="support"/);
+    assert.match(supportSvg,/data-sweep="1"/);
+    assert.match(supportSvg,/zakres \[-25; 275\] mm/);
+    assert.match(supportSvg,/EN 1992-1-1:2004/);
+    assert.match(supportSvg,/oś przyjęta z c_nom od góry = 209 mm/);
+    assert.ok(supportSvg.includes('l_dost = 222,26 mm'));
+    await page.locator('#drawing svg').screenshot({path:path.join(out,'supported-edge.png')});
+    const overload={...structuredClone(json.input),edges:['support'],Mspan:60,Msupport:0};
+    await importData(overload);
+    assert.match(await page.locator('#summary').innerText(),/NIE SPEŁNIA/,'span resistance failure is visible in the browser report');
+    assert.match(await popup.locator('main').innerText(),/M_Rd ≥ M_Ed,max/);
+    const positiveMoment={...structuredClone(json.input),edges:['support'],Mspan:30,Msupport:10,FsupportBottom:null};
+    await importData(positiveMoment);
+    assert.match(await popup.locator('main').innerText(),/Podaj F_Ed,całk z uzasadnionego modelu/);
+    positiveMoment.FsupportBottom=40;
+    await importData(positiveMoment);
+    assert.match(await popup.locator('main').innerText(),/40000/,'explicit total force is shown in calculation operations');
+    await importData(json.input);
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    await page.getByLabel('Grubość h [mm]').fill('30');
+    assert.equal(await page.locator('#results').isVisible(),false);
+    assert.match(await popup.locator('body').innerText(),/Oblicz ponownie/);
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#message').innerText(),/otulin/);
+    const incomplete={...structuredClone(json.input),edges:['support']};
+    incomplete.geometry.support.bottom.basic.centerY=null;
+    await importData(incomplete);
+    const incompleteSvg=(await downloaded('svg')).toString();
+    assert.match(incompleteSvg,/Brak kompletnych danych trasy — nie narysowano ścieżki/);
+    assert.doesNotMatch(incompleteSvg,/<path data-shape="bend90" data-edge="support"/);
+    const failed={...structuredClone(json.input),edges:['support']};
+    failed.geometry.support.bottom.basic.envelope='fail';
+    await importData(failed);
+    const failedSvg=(await downloaded('svg')).toString();
+    assert.match(failedSvg,/data-shape="bend90" data-edge="support"[^>]+stroke="#b42318"/);
+    assert.match(failedSvg,/NIE SPEŁNIA/);
+    assert.deepEqual(errors,[]);
+    console.log('Offline Chromium: formularz, raport, JSON, HTML/SVG/PNG, widok mobilny i walidacja przeszły. Zrzuty: '+out);
+  } finally { await browser.close(); server.close(); }
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});
