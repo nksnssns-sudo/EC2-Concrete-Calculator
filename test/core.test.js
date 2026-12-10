@@ -431,10 +431,11 @@ test('automatic span does not use a conflicting real support geometry or inactiv
 
 test('manual span propagates conflicting support geometry instead of treating it as review', () => {
   const p=input({edges:['support'],simple:true,leffMode:'manual',leff:4000,ln:3760,bearing1:240,bearing2:250,
-    ringWidth:250,wall:250,wallOffset:200,udl:true,V:null});
+    ringWidth:250,wall:250,wallOffset:200,Mspan:32.55,udl:true,V:null});
   const result=calculate(p);
   assert.equal(result.supportBearingStatus,FAIL);
   assert.equal(result.autoSpan,null);
+  close(result.Mref,32.55e6);
   assert.equal(result.spanGeometry,FAIL,'manual l_eff cannot hide contradictory support geometry');
   assert.equal(result.edges[0].layers[1].force,null,'V_ref is not inferred from a manually entered l_eff with failed support geometry');
   assert.equal(result.edges[0].status,FAIL,'the supported edge reports the failed geometry');
