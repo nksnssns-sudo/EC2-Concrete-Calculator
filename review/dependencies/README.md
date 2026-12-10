@@ -28,6 +28,10 @@ paths, reused unit evidence and deferred browser evidence from final acceptance.
 delta and its exact-SHA CI/archive evidence.
 `CANDIDATE_2C81DD4.md` records the final zero-overlap UI guard and closure of
 the X/Y shared-state documentation finding.
+`RELEASE_V031_B0DE152.md` records the release-only delta from accepted source
+`649d8d6` to `b0de152`, including the immutable offline archive and the
+separately published Pages preview tree. It does not replace the baseline or
+re-audit calculation paths whose runtime files are byte-identical.
 
 Run `node --test review/dependencies/validate-dependency-map.test.cjs` from
 the repository root. This is deliberately not wired into CI yet. It validates
