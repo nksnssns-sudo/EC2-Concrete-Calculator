@@ -66,6 +66,29 @@ async function run() {
     assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
     assert.equal(await page.getByLabel('Grubość h [mm]').inputValue(),String(fixture.h));
     await importData(fixture);
+    const directionalFixture={...structuredClone(fixture),direction:'X',ln:4100,bearing1:200,bearing2:200,leff:4300,leffMode:'manual'};
+    await importData(directionalFixture);
+    const directionSelect=page.locator('#fields > details').first().locator('select').nth(1);
+    await directionSelect.selectOption('Y');
+    assert.equal(await page.getByLabel('Rozpiętość w świetle l_n [mm]').inputValue(),'','first visit to Y requires its own span data');
+    await page.getByLabel('Rozpiętość w świetle l_n [mm]').fill('3200');
+    await page.getByLabel('Rozpiętość w świetle l_n [mm]').dispatchEvent('input');
+    for (const [label,value] of [['Góra · średnica [mm]','8'],['Góra · rozstaw [mm]','400'],['Dół · średnica [mm]','12'],['Dół · rozstaw [mm]','200']]) {
+      await page.getByLabel(label).fill(value);
+      await page.getByLabel(label).dispatchEvent('input');
+    }
+    await page.getByLabel('Góra · pręty dochodzą do przekroju zakotwienia').check();
+    await page.getByLabel('Dół · pręty dochodzą do przekroju zakotwienia').check();
+    const directionalJson=JSON.parse(await downloaded('save'));
+    assert.equal(directionalJson.input.directionData.X.ln,4100,'JSON retains X data');
+    assert.equal(directionalJson.input.directionData.Y.ln,3200,'JSON retains Y data');
+    await importData(directionalJson.input);
+    await directionSelect.selectOption('X');
+    assert.equal(await page.getByLabel('Rozpiętość w świetle l_n [mm]').inputValue(),'4100','switching back restores X instead of reusing Y');
+    await importData(fixture);
+    await page.locator('#support-anchor-field-1').click();
+    assert.equal(await page.locator('#fields details.sub').filter({hasText:'B · pręty górne'}).evaluate(node=>node.open),true,
+      'the right SVG anchorage callout opens the B geometry group');
     assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','inactive B edge has no stale extension dimension');
     assert.equal(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none',
       'template example rods are not presented as validated anchorage routes');
@@ -73,6 +96,16 @@ async function run() {
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('width'),'120');
     assert.equal(await page.locator('#reference-section #ring-left').getAttribute('height'),'120');
     assert.equal(await page.locator('#reference-section #slab-section').getAttribute('height'),'96');
+    for (const [height,offset,x] of [['160','-25','1010'],['300','0','1020'],['400','25','1030']]) {
+      await page.getByLabel('Grubość h [mm]').fill(height);
+      await page.getByLabel('Grubość h [mm]').dispatchEvent('input');
+      await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill(offset);
+      await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+      assert.equal(await page.locator('#reference-section #slab-section').getAttribute('height'),String(Number(height)*.4));
+      assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),x);
+    }
+    assert.match(await page.locator('#interactive-diagram').innerText(),/nie w skali/);
+    await importData(fixture);
     const supportedPreview={...structuredClone(fixture),edges:['support'],leffMode:'manual',leff:5000,extension:700,lGeom:800,
       simple:true,partial:true,wall:250,wallOffset:200,bearing1:240,bearing2:50};
     await importData(supportedPreview);

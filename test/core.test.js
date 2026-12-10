@@ -448,11 +448,17 @@ test('Chodor table interpolation is independent from every EC2 result; one-way a
   assert.equal(chodor({plateWork:'corners',lx:6000,ly:null}).status,REVIEW);
   assert.equal(chodor({plateWork:'perimeter',lx:100000,ly:1000}).coefficient,1);
   assert.equal(chodor({plateWork:'corners',lx:5000,ly:2000}).coefficient,2.5);
+  assert.equal(chodor({plateWork:'corners',lx:6000,ly:4000}).leff,6012,'corner example uses table 2 without feeding EC2');
   const p=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lx:6000,ly:4000});
   const a=calculate(p); p.lx=8000; p.ly=3000; const b=calculate(p);
   assert.equal(a.chodor.leff,3512); assert.notEqual(b.chodor.leff,a.chodor.leff);
   assert.deepEqual({span:a.span?.result,Mref:a.Mref,force:a.edges[0].layers[1].force,anchor:a.edges[0].layers[1].anchor.bars[0]?.basic},
     {span:b.span?.result,Mref:b.Mref,force:b.edges[0].layers[1].force,anchor:b.edges[0].layers[1].anchor.bars[0]?.basic});
+  const missing=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lx:null,ly:null});
+  const withoutChodor=calculate(missing);
+  assert.equal(withoutChodor.errors,undefined,'missing optional Chodor data cannot invalidate EC2');
+  assert.equal(withoutChodor.chodor.status,REVIEW);
+  assert.equal(withoutChodor.input.leff,4000);
 });
 
 test('Issue #3 published example fixture stays in sync with the calculation helpers',()=>{
