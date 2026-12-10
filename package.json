@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test",
     "test:browser": "node scripts/browser.cjs",
-    "package:beta": "bash scripts/package-beta.sh"
+    "package:beta": "bash scripts/package-beta.sh",
+    "build:site": "bash scripts/build-site.sh"
   },
   "engines": {
     "node": ">=20"
