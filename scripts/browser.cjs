@@ -42,7 +42,7 @@ async function run() {
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
     fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
-    fixture.lGeom=3760; fixture.freeLd=4000;
+    fixture.ln=3760; fixture.lGeom=3760; fixture.freeLd=4000;
     fixture.Msupport=0; fixture.FsupportBottom=100;
     const down={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
     fixture.geometry.free.bottom.basic={...down};
@@ -182,18 +182,18 @@ async function run() {
     for (const selector of ['#ring-left','#wall-geometry'])
       assert.notEqual(await page.locator('#reference-section '+selector).evaluate(node=>getComputedStyle(node).display),'none',`${selector} remains visible with partial geometry`);
     for (const [selector,expected] of [['#ring-field-2','h_w = brak danych'],['#wall-field-1','b ściany = brak danych'],
-      ['#stirrups-field-1','Ø strzemion = brak danych'],['#geometric-length','l_geom = brak danych']])
+      ['#stirrups-field-1','Ø strzemion = brak danych'],['#geometric-length','l_geom = 3760 mm']])
       assert.match(await page.locator(selector).textContent(),new RegExp(expected.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')));
     assert.notEqual(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none');
     assert.ok(await page.locator('#drawing svg [data-section-reinforcement="top"]').count()>0,'report drawing retains top reinforcement with missing optional geometry');
     assert.ok(await page.locator('#drawing svg [data-section-reinforcement="bottom"]').count()>0,'report drawing retains bottom reinforcement with missing optional geometry');
-    assert.match(await page.locator('#drawing svg').evaluate(svg=>svg.textContent),/l_geom = brak danych/,'report drawing exposes missing l_geom without suppressing the section');
+    assert.match(await page.locator('#drawing svg').evaluate(svg=>svg.textContent),/l_geom = 3760 mm/,'report drawing derives l_geom from l_n without suppressing the section');
     const partialReportEvent=page.waitForEvent('popup');
     await page.locator('#details').click();
     const partialReport=await partialReportEvent;
     assert.ok(await partialReport.locator('#r5 svg [data-section-reinforcement="top"]').count()>0,'exported report uses the same top-reinforcement drawing');
     assert.ok(await partialReport.locator('#r5 svg [data-section-reinforcement="bottom"]').count()>0,'exported report uses the same bottom-reinforcement drawing');
-    assert.match(await partialReport.locator('#r5 svg').evaluate(svg=>svg.textContent),/l_geom = brak danych/);
+    assert.match(await partialReport.locator('#r5 svg').evaluate(svg=>svg.textContent),/l_geom = 3760 mm/);
     await partialReport.close();
     await importData(fixture);
     await importData(fixture);
@@ -263,7 +263,9 @@ async function run() {
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1030');
     await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').fill('-25');
     await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').dispatchEvent('input');
-    await page.getByLabel('Odległość geometryczna między wieńcem a prawą ścianą l_geom [mm]').fill('3760');
+    const geometricLength=page.getByLabel('Odległość geometryczna l_geom = l_n (wyznaczana automatycznie) [mm]');
+    assert.equal(await geometricLength.inputValue(),'3760');
+    assert.equal(await geometricLength.isEditable(),false,'l_geom is derived from l_n and is not manually editable');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/l_geom = 3760 mm/);
     await page.locator('#free-upper-extension-dimension').click();
