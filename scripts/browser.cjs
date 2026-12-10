@@ -158,8 +158,9 @@ async function run() {
     assert.equal(await page.locator('#fields details.sub').filter({hasText:'B · pręty górne'}).evaluate(node=>node.open),true,
       'the right SVG anchorage callout opens the B geometry group');
     assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','inactive B edge has no stale extension dimension');
-    assert.equal(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none',
-      'template example rods are not presented as validated anchorage routes');
+    assert.notEqual(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none',
+      'reference reinforcement remains visible as an illustrative element');
+    assert.match(await page.locator('#interactive-diagram').innerText(),/pręty referencyjne są ilustracyjne/);
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1010');
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('width'),'120');
     assert.equal(await page.locator('#reference-section #ring-left').getAttribute('height'),'120');
@@ -173,6 +174,25 @@ async function run() {
       assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),x);
     }
     assert.match(await page.locator('#interactive-diagram').innerText(),/nie w skali/);
+    const partialGeometry={...structuredClone(fixture),ringHeight:null,wall:null,wallOffset:null,stirrupDiameter:null,lGeom:null};
+    await importData(partialGeometry);
+    for (const selector of ['#ring-left','#wall-geometry'])
+      assert.notEqual(await page.locator('#reference-section '+selector).evaluate(node=>getComputedStyle(node).display),'none',`${selector} remains visible with partial geometry`);
+    for (const [selector,expected] of [['#ring-field-2','h_w = brak danych'],['#wall-field-1','b ściany = brak danych'],
+      ['#stirrups-field-1','Ø strzemion = brak danych'],['#geometric-length','l_geom = brak danych']])
+      assert.match(await page.locator(selector).textContent(),new RegExp(expected.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')));
+    assert.notEqual(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none');
+    assert.ok(await page.locator('#drawing svg [data-section-reinforcement="top"]').count()>0,'report drawing retains top reinforcement with missing optional geometry');
+    assert.ok(await page.locator('#drawing svg [data-section-reinforcement="bottom"]').count()>0,'report drawing retains bottom reinforcement with missing optional geometry');
+    assert.match(await page.locator('#drawing svg').evaluate(svg=>svg.textContent),/l_geom = brak danych/,'report drawing exposes missing l_geom without suppressing the section');
+    const partialReportEvent=page.waitForEvent('popup');
+    await page.locator('#details').click();
+    const partialReport=await partialReportEvent;
+    assert.ok(await partialReport.locator('#r5 svg [data-section-reinforcement="top"]').count()>0,'exported report uses the same top-reinforcement drawing');
+    assert.ok(await partialReport.locator('#r5 svg [data-section-reinforcement="bottom"]').count()>0,'exported report uses the same bottom-reinforcement drawing');
+    assert.match(await partialReport.locator('#r5 svg').evaluate(svg=>svg.textContent),/l_geom = brak danych/);
+    await partialReport.close();
+    await importData(fixture);
     await importData(fixture);
     const supportedPreview={...structuredClone(fixture),edges:['support'],leffMode:'manual',leff:5000,extensionMode:'manual',extension:700,lGeom:800,
       simple:true,partial:true,wall:250,wallOffset:200,bearing1:240,bearing2:50};

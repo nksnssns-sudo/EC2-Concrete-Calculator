@@ -349,8 +349,9 @@
     const svg = host.querySelector('svg');
     const putText = (id, value) => { const node = svg.querySelector('#'+id+' text'); if (node) node.textContent = value; };
     const resultNumber = value => Number.isFinite(value) ? new Intl.NumberFormat('pl-PL',{maximumFractionDigits:3,useGrouping:false}).format(value) : 'brak danych';
-    putText('ring-field-1', 'b_w = '+valueText(input.ringWidth)+' mm');
-    putText('ring-field-2', 'h_w = '+valueText(input.ringHeight)+' mm');
+    const mmText=value=>Number.isFinite(value)?valueText(value)+' mm':'brak danych';
+    putText('ring-field-1', 'b_w = '+mmText(input.ringWidth));
+    putText('ring-field-2', 'h_w = '+mmText(input.ringHeight));
     putText('top-field-1', 'Ø'+valueText(input.top.phi)+' / '+valueText(input.top.spacing)+' mm');
     putText('top-field-2', calculated?.axes?.top ? calculated.axes.top.formula+' = '+calculated.axes.top.substitution+' mm' : 'y_g = brak danych');
     putText('top-field-3', calculated?.barGeometry?.top ? calculated.barGeometry.top.d.formula+' = '+calculated.barGeometry.top.d.substitution+' mm' : 'd_g = brak danych');
@@ -367,8 +368,8 @@
     }
     putText('slab-field-1', 'h = '+valueText(input.h)+' mm');
     putText('slab-field-2', 'c_nom = '+valueText(input.cover)+' mm');
-    putText('stirrups-field-1', 'Ø strzemion = '+valueText(input.stirrupDiameter)+' mm');
-    putText('wall-field-1', 'b ściany = '+valueText(input.wall)+' mm');
+    putText('stirrups-field-1', 'Ø strzemion = '+mmText(input.stirrupDiameter));
+    putText('wall-field-1', 'b ściany = '+mmText(input.wall));
     putText('wall-field-2', 'przesunięcie = '+valueText(input.wallOffset)+' mm');
     putText('span-input-field-1', 'l_n = '+valueText(input.ln)+' mm');
     putText('span-input-field-2', 't₁='+valueText(input.bearing1)+'; t₂='+valueText(calculated?.input?.bearing2)+' mm');
@@ -381,20 +382,17 @@
     const spanEffective=svg.querySelector('#span-effective');
     if(spanEffective) spanEffective.dataset.fields=input.leffMode==='manual'?'leff':'';
     putText('extension-field-2', 'lₛ przyjęte = '+valueText(input.extension)+' mm');
-    putText('geometric-length', 'l_geom = '+valueText(input.lGeom)+' mm');
+    putText('geometric-length', 'l_geom = '+mmText(input.lGeom));
     const freeAdopted=calculated?.freeEdgeExtension?.adopted;
     const freeDim=svg.querySelector('#free-upper-extension-dimension');
     if(freeDim) { freeDim.dataset.fields='freeLd freeExtension'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free,przyj = '+valueText(freeAdopted?.value)+' mm †';label.setAttribute('class','default-value');} }
     const ref=svg.querySelector('#reference-section');
     if(ref) {
-      for(const path of ref.querySelectorAll('path')) {
-        const stroke=path.getAttribute('stroke'), strokeWidth=path.getAttribute('stroke-width');
-        if(stroke==='#b9650a'||(stroke==='#1659ae'&&(strokeWidth==='4'||strokeWidth==='3'))) path.style.display='none';
-      }
       const caption=svg.querySelector('text[x="600"][y="65"]');
-      if(caption) caption.textContent=calculated?'Schemat geometryczny, nie w skali; trasy wyłącznie z pathModel w raporcie poniżej.':'Schemat geometryczny, nie w skali; niepełna geometria pozostaje niewykazana.';
+      if(caption) caption.textContent='Szkic nie w skali; pręty referencyjne są ilustracyjne, a brak wymiaru nie ukrywa pozostałych elementów.';
       const pxPerMm=0.4, ringWidthPx=Number.isFinite(input.ringWidth)&&input.ringWidth>0?input.ringWidth*pxPerMm:null;
       const ringHeightPx=Number.isFinite(input.ringHeight)&&input.ringHeight>0?input.ringHeight*pxPerMm:null;
+      const visibleRingWidthPx=ringWidthPx??100, visibleRingHeightPx=ringHeightPx??96;
       const slab=ref.querySelector('#slab-section')||[...ref.querySelectorAll('rect')].find(node=>node.getAttribute('width')==='1040'&&node.getAttribute('height')==='96');
       const rings=[
         ref.querySelector('#ring-left')||ref.querySelector('rect[x="80"][y="270"][width="100"]'),
@@ -407,16 +405,21 @@
       if(slab) slab.id='slab-section';
       rings.forEach((node,index)=>{if(node) node.id=index?'ring-right':'ring-left';});
       innerRings.forEach((node,index)=>{if(node) node.id=index?'ring-right-inner':'ring-left-inner';});
-      const ringKnown=ringWidthPx!==null&&ringHeightPx!==null;
       if(slab) slab.setAttribute('height',Number.isFinite(input.h)?input.h*pxPerMm:96);
       rings.forEach((node,index)=>{
-        if(!node)return; node.style.display=ringKnown?'':'none';
-        if(ringKnown){node.setAttribute('x',index?1020:180-ringWidthPx);node.setAttribute('width',ringWidthPx);node.setAttribute('height',ringHeightPx);}
+        if(!node)return; node.style.display='';
+        node.setAttribute('x',index?1020:180-visibleRingWidthPx);
+        node.setAttribute('width',visibleRingWidthPx);
+        node.setAttribute('height',visibleRingHeightPx);
       });
       innerRings.forEach((node,index)=>{
-        if(!node)return; node.style.display=ringKnown&&ringWidthPx>20&&ringHeightPx>20?'':'none';
-        const coverPx=Number.isFinite(input.cover)&&input.cover>=0?input.cover*pxPerMm:null;
-        if(ringKnown&&coverPx!==null){node.setAttribute('x',(index?1020:180-ringWidthPx)+coverPx);node.setAttribute('y',270+coverPx);node.setAttribute('width',Math.max(0,ringWidthPx-2*coverPx));node.setAttribute('height',Math.max(0,ringHeightPx-2*coverPx));}
+        if(!node)return;
+        const coverPx=Number.isFinite(input.cover)&&input.cover>=0?input.cover*pxPerMm:10;
+        node.style.display=visibleRingWidthPx>20&&visibleRingHeightPx>20?'':'none';
+        node.setAttribute('x',(index?1020:180-visibleRingWidthPx)+coverPx);
+        node.setAttribute('y',270+coverPx);
+        node.setAttribute('width',Math.max(0,visibleRingWidthPx-2*coverPx));
+        node.setAttribute('height',Math.max(0,visibleRingHeightPx-2*coverPx));
       });
       const thickness=svg.querySelector('#plate-thickness-dimension');
       if(thickness&&Number.isFinite(input.h)) {
@@ -434,13 +437,16 @@
       const wallFace=ref.querySelector('#wall-face')||ref.querySelector('text[x="1005"][y="420"]');
       const hatch=ref.querySelector('#wall-hatching')||[...ref.querySelectorAll('path')].find(path=>(path.getAttribute('d')||'').startsWith('M1020 385'));
       if(wallRect) wallRect.id='wall-geometry'; if(wallLabel) wallLabel.id='wall-label'; if(wallFace) wallFace.id='wall-face'; if(hatch) hatch.id='wall-hatching';
-      const complete=Number.isFinite(input.wall)&&Number.isFinite(input.wallOffset)&&input.wall>0&&ringWidthPx!==null&&ringHeightPx!==null;
-      for(const node of [wallRect,wallLabel,wallFace,hatch]) if(node) node.style.display=complete?'':'none';
-      if(complete) {
-        const x=1020+input.wallOffset*pxPerMm, width=input.wall*pxPerMm, wallTop=270+ringHeightPx;
-        wallRect.setAttribute('x',x); wallRect.setAttribute('y',wallTop); wallRect.setAttribute('width',width);
-        hatch.setAttribute('d',`M${x} ${wallTop+19} H${x+width} M${x} ${wallTop+39} H${x+width} M${x} ${wallTop+59} H${x+width}`);
-        wallLabel.setAttribute('x',x+width/2); wallLabel.setAttribute('y',wallTop+43); wallFace.setAttribute('x',x-15); wallFace.setAttribute('y',wallTop+30); wallFace.textContent='Lico muru';
+      for(const node of [wallRect,wallLabel,wallFace,hatch]) if(node) node.style.display='';
+      {
+        const wallWidthPx=Number.isFinite(input.wall)&&input.wall>0?input.wall*pxPerMm:100;
+        const wallOffsetPx=Number.isFinite(input.wallOffset)?input.wallOffset*pxPerMm:0;
+        const x=1020+wallOffsetPx, width=wallWidthPx, wallTop=270+visibleRingHeightPx;
+        if(wallRect){wallRect.setAttribute('x',x); wallRect.setAttribute('y',wallTop); wallRect.setAttribute('width',width);}
+        if(hatch) hatch.setAttribute('d',`M${x} ${wallTop+19} H${x+width} M${x} ${wallTop+39} H${x+width} M${x} ${wallTop+59} H${x+width}`);
+        if(wallLabel){wallLabel.setAttribute('x',x+width/2); wallLabel.setAttribute('y',wallTop+43);
+          wallLabel.textContent=Number.isFinite(input.wall)&&Number.isFinite(input.wallOffset)&&ringHeightPx!==null?'Ściana':'Ściana · szkic';}
+        if(wallFace){wallFace.setAttribute('x',x-15); wallFace.setAttribute('y',wallTop+30); wallFace.textContent='Lico muru';}
         const dim=svg.querySelector('#geometric-length');
         if(dim) {
           const paths=dim.querySelectorAll('path');
@@ -451,7 +457,10 @@
       }
     }
     const dimension=svg.querySelector('#geometric-length');
-    if(dimension) for(const path of dimension.querySelectorAll('path')) path.style.display=Number.isFinite(input.lGeom)&&Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)?'':'none';
+    if(dimension) {
+      dimension.style.display='';
+      for(const path of dimension.querySelectorAll('path')) path.style.display='';
+    }
     const geom = calculated?.common?.find(entry => entry.title.includes('Rozpiętość w schemacie'));
     putText('span-effective-field-1', 'l_eff,auto wg §5.3.2.2 = '+valueText(calculated?.autoSpan)+' mm');
     const extension=calculated?.edges?.find(edge=>edge.id==='support')?.layers?.[0]?.entries?.find(entry=>entry.title==='Wymagany zasięg w przęśle');

@@ -31,26 +31,28 @@
     const p=result.input, free=edge.id==='free', illustrativeLength=800;
     let out=label(30,top+22,title(edge),18);
     const models=edge.layers.flatMap(layer=>layer.detail.map(bar=>({layer,bar,model:bar.pathModel}))).filter(x=>x.model);
-    if(!finite(p.ringWidth)||!finite(p.ringHeight)) {
-      out+=label(32,top+55,'Przekrój wieńca pominięty: wymagane rzeczywiste b_w i h_w.',13,cage);
-      out+=label(32,top+78,'Długość szkicu płyty: '+illustrativeLength+' mm (wyłącznie ilustracyjna) · h = '+mm(p.h)+' · b obliczeniowe = '+mm(p.b),12);
-      out+=label(32,top+99,edge.id==='support'?'Ściana: b = '+mm(p.wall)+' · początek = '+mm(p.wallOffset):'Nie pokazano ciągłości zakotwienia przy brakującej geometrii.',11,muted);
-      return {markup:out,height:128};
-    }
-    const wallKnown=edge.id==='support'&&finite(p.wall)&&finite(p.wallOffset), wallEnd=wallKnown?p.wallOffset+p.wall:null;
-    const xBounds=[-illustrativeLength,0,p.ringWidth];
-    if(wallKnown) xBounds.push(p.wallOffset,wallEnd);
+    const ringWidthKnown=finite(p.ringWidth)&&p.ringWidth>0, ringHeightKnown=finite(p.ringHeight)&&p.ringHeight>0;
+    const ringWidthView=ringWidthKnown?p.ringWidth:200, ringHeightView=ringHeightKnown?p.ringHeight:200;
+    const slabHeightView=finite(p.h)&&p.h>0?p.h:160;
+    const wallWidthKnown=finite(p.wall)&&p.wall>0, wallOffsetKnown=finite(p.wallOffset);
+    const wallOffsetView=wallOffsetKnown?p.wallOffset:0, wallWidthView=wallWidthKnown?p.wall:120;
+    const wallEndView=wallOffsetView+wallWidthView, wallShown=edge.id==='support';
+    const wallKnown=wallShown&&wallWidthKnown&&wallOffsetKnown, wallEnd=wallKnown?wallEndView:null;
+    const wallDepthView=120; // Graphic placeholder only; no wall height is an input.
+    const xBounds=[-illustrativeLength,0,ringWidthView];
+    if(wallShown) xBounds.push(wallOffsetView,wallEndView);
     for(const {model} of models) xBounds.push(model.minX??model.start,model.maxX??model.endX??model.end);
     const lo=Math.min(...xBounds),hi=Math.max(...xBounds);
-    const yBounds=[0,p.h,p.ringHeight];
+    const yBounds=[0,slabHeightView,ringHeightView];
+    if(wallShown)yBounds.push(ringHeightView+wallDepthView);
     for(const {model} of models) yBounds.push(model.minY??model.y,model.maxY??model.endY??model.y);
     const yLo=Math.min(...yBounds),yHi=Math.max(...yBounds), ySpan=Math.max(1,yHi-yLo);
     const scale=Math.min((width-130)/Math.max(1,hi-lo),160/ySpan), x0=78, y0=top+46;
     const sx=local=>free?x0+(local-lo)*scale:x0+(hi-local)*scale;
     const sy=local=>y0+(local-yLo)*scale;
-    const slabA=sx(-illustrativeLength),slabB=sx(0),ringA=sx(0),ringB=sx(p.ringWidth);
-    out+=rect(Math.min(slabA,slabB),sy(0),Math.abs(slabB-slabA),p.h*scale,'#eef4f3');
-    out+=rect(Math.min(ringA,ringB),sy(0),Math.abs(ringB-ringA),p.ringHeight*scale,'#dce8e7');
+    const slabA=sx(-illustrativeLength),slabB=sx(0),ringA=sx(0),ringB=sx(ringWidthView);
+    out+=rect(Math.min(slabA,slabB),sy(0),Math.abs(slabB-slabA),slabHeightView*scale,'#eef4f3');
+    out+=rect(Math.min(ringA,ringB),sy(0),Math.abs(ringB-ringA),ringHeightView*scale,'#dce8e7');
     out+=line(sx(0),sy(yLo)-7,sx(0),sy(yHi)+7,muted,1,'4 3');
     out+=label(sx(0),sy(yLo)-10,'x = 0',10,muted,'middle');
 
@@ -58,19 +60,19 @@
       const primary=layer.bars.find(bar=>bar.type==='podstawowe')||layer.bars[0];
       if(!primary) return;
       const axis=finite(p[layer.key].axis)?p[layer.key].axis:null;
-      if(axis===null) { out+=label(Math.min(slabA,slabB)+8,sy(layer.key==='top'?p.cover:p.h-p.cover),layerName(layer.key)+' · oś nieokreślona',10,muted); return; }
+      if(axis===null) { out+=label(Math.min(slabA,slabB)+8,sy(layer.key==='top'?p.cover:slabHeightView-p.cover),layerName(layer.key)+' · oś nieokreślona',10,muted); return; }
       const explicitAxis=p[layer.key].axisMode==='manual';
-      const axisY=layer.key==='top'?axis:p.h-axis, yy=sy(axisY), color=primary.type==='podstawowe'?base:add;
-      out+=line(Math.min(slabA,slabB),yy,Math.max(slabA,slabB),yy,color,Math.max(1.5,primary.phi*scale));
+      const axisY=layer.key==='top'?axis:slabHeightView-axis, yy=sy(axisY), color=primary.type==='podstawowe'?base:add;
+      out+='<line data-section-reinforcement="'+layer.key+'" x1="'+Math.min(slabA,slabB)+'" y1="'+yy+'" x2="'+Math.max(slabA,slabB)+'" y2="'+yy+'" stroke="'+color+'" stroke-width="'+Math.max(1.5,primary.phi*scale)+'"/>';
       out+=label(Math.min(slabA,slabB)+8,yy-5,layerName(layer.key)+' Ø'+primary.phi,11,color);
       out+=label(Math.min(slabA,slabB)+8,yy+13,(explicitAxis?'oś ręczna':'oś automatyczna')+' od góry = '+mm(axisY),10,muted);
     });
 
     const coverModel=models.find(x=>finite(x.model.stirrupClear)&&finite(x.model.barRadius))?.model;
     const assumedCageInset=coverModel?coverModel.stirrupClear-coverModel.barRadius:null;
-    if(finite(assumedCageInset)&&assumedCageInset>=0&&2*assumedCageInset<p.ringWidth&&2*assumedCageInset<p.ringHeight) {
-      const ca=sx(assumedCageInset),cb=sx(p.ringWidth-assumedCageInset);
-      out+=rect(Math.min(ca,cb),sy(assumedCageInset),Math.abs(cb-ca),(p.ringHeight-2*assumedCageInset)*scale,'none',cage,'5 4');
+    if(finite(assumedCageInset)&&assumedCageInset>=0&&2*assumedCageInset<ringWidthView&&2*assumedCageInset<ringHeightView) {
+      const ca=sx(assumedCageInset),cb=sx(ringWidthView-assumedCageInset);
+      out+=rect(Math.min(ca,cb),sy(assumedCageInset),Math.abs(cb-ca),(ringHeightView-2*assumedCageInset)*scale,'none',cage,'5 4');
     }
     models.forEach(({layer,bar,model})=>{
       const route=routeData(model,edge,sx,sy);
@@ -79,19 +81,22 @@
       out+='<path data-section-route="'+edge.id+'" data-layer="'+layer.key+'" data-shape="'+model.shape+'" data-start-x="'+model.start+'" data-end-x="'+(model.endX??model.end)+'" d="'+route.d+'" fill="none" stroke="'+stroke+'" stroke-width="'+Math.max(1.5,bar.phi*scale)+'" stroke-linecap="round" stroke-linejoin="round"/>';
     });
 
-    const chartBottom=sy(yHi), contactY=sy(p.ringHeight);
-    if(wallKnown) {
-      const wa=sx(p.wallOffset),wb=sx(wallEnd);
+    const chartBottom=sy(yHi), contactY=sy(ringHeightView);
+    if(wallShown) {
+      const wa=sx(wallOffsetView),wb=sx(wallEndView), wallBottom=sy(ringHeightView+wallDepthView);
+      out+=rect(Math.min(wa,wb),contactY,Math.abs(wb-wa),wallBottom-contactY,'#c9ced4','#89949f');
+      for(let i=1;i<=3;i++) out+=line(Math.min(wa,wb),contactY+i*(wallBottom-contactY)/4,Math.max(wa,wb),contactY+i*(wallBottom-contactY)/4,'#89949f',1);
       out+=line(wa,contactY,wb,contactY,'#755c4c',5);
-      out+=line(wa,contactY-7,wa,contactY+7,'#755c4c',1)+line(wb,contactY-7,wb,contactY+7,'#755c4c',1);
+      out+=label((wa+wb)/2,wallBottom+15,'Ściana · b = '+mm(p.wall),10,'#4f6269','middle');
     }
     let noteY=chartBottom+31;
     if(wallKnown) { out+=label(32,noteY,'Kontakt ściany z dolnym licem wieńca · b = '+mm(p.wall)+' · zakres ['+drawingNumber(p.wallOffset)+'; '+drawingNumber(wallEnd)+'] mm',12,'#755c4c'); noteY+=18; }
-    else if(edge.id==='support') { out+=label(32,noteY,'Ściana nie narysowana: brak szerokości lub położenia.',12,cage); noteY+=18; }
+    else if(edge.id==='support') { out+=label(32,noteY,'Ściana pokazana orientacyjnie; b = '+mm(p.wall)+' · przesunięcie = '+mm(p.wallOffset)+' · wysokość niezwymiarowana.',12,cage); noteY+=18; }
     out+=label(32,noteY,'Długość szkicu płyty = '+illustrativeLength+' mm (wyłącznie ilustracyjna) · h_płyty = '+mm(p.h)+' · b obliczeniowe = '+mm(p.b),12);
     noteY+=18;
-    out+=label(32,noteY,'Wieniec: b_w = '+mm(p.ringWidth)+' · h_w = '+mm(p.ringHeight)+' · skala x/y jednakowa.',12);
+    out+=label(32,noteY,'Wieniec: b_w = '+mm(p.ringWidth)+' · h_w = '+mm(p.ringHeight)+' · skala x/y jednakowa.'+(!ringWidthKnown||!ringHeightKnown?' Brakujący wymiar obrysu jest orientacyjny.':''),12);
     noteY+=18;
+    out+=label(32,noteY,'l_geom = '+mm(p.lGeom)+' · l_n = '+mm(p.ln)+' (nie są wzajemnie wyznaczane).',11,muted); noteY+=16;
     out+=label(32,noteY,'Trajektoria od x_pocz pokazana z pathModel; ciągłość z prętami płyty nie jest potwierdzona.',11,muted,'start','data-label="section-footnote-'+edge.id+'"');
     noteY+=20;
     if(edge.layers.some(layer=>layer.chosen)) { out+=label(32,noteY,'Osi prętów dodatkowych w płycie nie podano; trasa zakotwienia nie potwierdza ich ciągłości ze zbrojeniem płyty.',11,muted); noteY+=16; }
