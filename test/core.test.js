@@ -505,7 +505,7 @@ test('legacy otherSupport round-trips without being used as t2 and differing val
 });
 
 test('right extension follows applied EC2 l_eff; free-edge extension stays a separate review assumption',()=>{
-  const p=input({edges:['support'],simple:true,partial:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,ringWidth:240,wall:240,wallOffset:0});
+  const p=input({edges:['support'],simple:true,partial:true,extensionMode:'manual',leffMode:'auto',ln:3760,bearing1:240,bearing2:240,ringWidth:240,wall:240,wallOffset:0});
   const support=calculate(p);
   const required=support.edges[0].layers[0].entries.find(x=>x.title==='Wymagany zasięg w przęśle');
   const check=support.edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu');
@@ -519,21 +519,56 @@ test('right extension follows applied EC2 l_eff; free-edge extension stays a sep
   assert.match(assumption.source,/brak wymogu EC2/);
   const correction=calculate(input({edges:['free'],freeLd:4000,freeExtension:900})).common.find(x=>x.title.includes('korekta przyjętego zasięgu'));
   assert.equal(correction.value,900); assert.equal(correction.status,REVIEW);
+  const independentFree=calculate(input({edges:['free'],leffMode:'manual',leff:8000,freeLd:3000,lGeom:null}));
+  assert.equal(independentFree.common.find(x=>x.title==='Swobodna krawędź · jawne założenie detalu dla l_s').value,600,
+    'A uses its own explicit l_d and does not infer it from EC2 l_eff');
+  assert.equal(independentFree.common.find(x=>x.title==='Geometria jawnego założenia l_s,free').status,REVIEW,
+    'missing l_geom is not silently replaced with l_n or l_eff');
 });
 
 test('extension geometry accepts ≤, rejects overflow, and propagates the result to its edge', () => {
-  const p=input({edges:['support'],simple:true,partial:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lGeom:800,extension:800});
+  const p=input({edges:['support'],simple:true,partial:true,extensionMode:'manual',leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lGeom:800,extension:800});
   let result=calculate(p);
-  let geometry=result.common.find(entry=>entry.title==='Geometria zasięgu PRAWA');
+  let geometry=result.common.find(entry=>entry.title==='Geometria przyjętego zasięgu PRAWA');
   assert.equal(geometry.status,PASS,'800 ≤ 800 is accepted');
   p.extension=900;
   result=calculate(p);
-  geometry=result.common.find(entry=>entry.title==='Geometria zasięgu PRAWA');
+  geometry=result.common.find(entry=>entry.title==='Geometria przyjętego zasięgu PRAWA');
   assert.equal(geometry.status,FAIL,'900 > 800 is rejected');
   assert.equal(result.edges[0].status,FAIL,'geometry failure reaches the supported-edge status');
   p.extension=null;
   result=calculate(p);
-  assert.equal(result.common.some(entry=>entry.title==='Geometria zasięgu PRAWA'),false,'missing adopted extension is not coerced to zero');
+  assert.equal(result.common.some(entry=>entry.title==='Geometria przyjętego zasięgu PRAWA'),false,'missing adopted extension is not coerced to zero');
+});
+
+test('B proposal needs current-geometry confirmation and rechecks required and available lengths independently',()=>{
+  const p=input({edges:['support'],simple:true,partial:true,leffMode:'auto',extensionMode:'proposal',ln:4000,bearing1:250,bearing2:250,
+    h:160,ringWidth:250,wall:250,wallOffset:0,lGeom:900,round:10});
+  let result=calculate(p);
+  assert.equal(result.supportExtension.required,832);
+  assert.equal(result.supportExtension.proposal,840);
+  assert.equal(result.supportExtension.adopted,null);
+  assert.equal(result.supportExtension.confirmed,false);
+  assert.equal(result.edges[0].layers[0].entries.find(entry=>entry.title==='Kontrola zasięgu').status,REVIEW,
+    'a proposal is not an adopted length until confirmed');
+  p.extensionConfirmationFor=require('../src/core').extensionConfirmationKey(result.input);
+  result=calculate(p);
+  assert.equal(result.supportExtension.confirmed,true); assert.equal(result.supportExtension.adopted,840);
+  assert.equal(result.edges[0].layers[0].entries.find(entry=>entry.title==='Kontrola zasięgu').status,PASS);
+  assert.equal(result.common.find(entry=>entry.title==='Geometria propozycji zasięgu PRAWA').status,PASS);
+  p.h=240; result=calculate(p);
+  assert.equal(result.supportExtension.proposal,850); assert.equal(result.supportExtension.adopted,null);
+  assert.equal(result.supportExtension.confirmed,false,'changing the basis invalidates the previous proposal confirmation');
+
+  const manual=input({edges:['support'],simple:true,partial:true,leffMode:'auto',extensionMode:'manual',extension:830,ln:4000,bearing1:250,bearing2:250,
+    h:160,ringWidth:250,wall:250,wallOffset:0,lGeom:900});
+  result=calculate(manual);
+  assert.equal(result.edges[0].layers[0].entries.find(entry=>entry.title==='Kontrola zasięgu').status,FAIL,
+    'required ≤ adopted is a separate manual length check');
+  manual.extension=840; manual.lGeom=830; result=calculate(manual);
+  assert.equal(result.edges[0].layers[0].entries.find(entry=>entry.title==='Kontrola zasięgu').status,PASS);
+  assert.equal(result.common.find(entry=>entry.title==='Geometria przyjętego zasięgu PRAWA').status,FAIL,
+    'adopted ≤ available geometry is checked independently');
 });
 
 test('automatic span does not use a conflicting real support geometry or inactive manual l_eff', () => {

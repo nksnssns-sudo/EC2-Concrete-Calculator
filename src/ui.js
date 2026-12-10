@@ -9,9 +9,10 @@
   const nums = fields => fields.map(([key,label]) => numberField(key,label));
   const controls = [];
   let result = null, reportWindow = null, previousDirection = defaults.direction;
+  let extensionConfirmationFor = null;
   let directionData = { X: null, Y: null };
   const directionScoped = new Set([
-    'ln','bearing1','bearing2','bearing2Mode','secondSupportConfirmed','otherSupport','leff','leffMode','Mspan','Msupport','V','N','T','spanArea',
+    'ln','bearing1','bearing2','bearing2Mode','secondSupportConfirmed','otherSupport','leff','leffMode','extension','extensionMode','extensionConfirmationFor','Mspan','Msupport','V','N','T','spanArea',
     'FfreeTop','FfreeBottom','FsupportTop','FsupportBottom','dTop','dMin','zTop','zBottom','shift',
     'top.phi','top.spacing','top.axis','top.present','bottom.phi','bottom.spacing','bottom.axis','bottom.present'
   ]);
@@ -125,10 +126,11 @@
   const geometryInputs=group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
       ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
-      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · zasięg przyjęty od lica [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
+      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · ręczny przyjęty zasięg od lica podpory [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
     select('bearing2Mode','Źródło t₂',[['manual','Ręcznie'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
     check('secondSupportConfirmed','Potwierdzam, że nakładanie ściany i wieńca jest rzeczywistym drugim oparciem B w tym kierunku'),
     select('leffMode','Źródło l_eff',[['auto','Automatycznie wg EC2'],['manual','Ręcznie']]),
+    select('extensionMode','Źródło przyjętego zasięgu B',[['proposal','Propozycja z l_s,req (wymaga potwierdzenia)'],['manual','Ręczny wymiar przyjęty']]),
     ...['top','bottom'].flatMap(key => {
       const side = key === 'top' ? 'Góra' : 'Dół';
       return [...nums([[key+'.phi',side+' · średnica [mm]'],[key+'.spacing',side+' · rozstaw [mm]'],[key+'.axis',side+' · oś od najbliższego lica [mm]']]),
@@ -144,6 +146,23 @@
     mode.control.value='auto'; mode.control.dispatchEvent(new Event('input',{bubbles:true}));
   });
   geometryInputs.append(resetLeff);
+  const useExtensionProposal=document.createElement('button');
+  useExtensionProposal.type='button'; useExtensionProposal.textContent='Użyj propozycji zasięgu B'; useExtensionProposal.className='secondary';
+  useExtensionProposal.addEventListener('click',()=>{
+    extensionConfirmationFor=null;
+    const mode=controls.find(item=>item.key==='extensionMode');
+    mode.control.value='proposal'; mode.control.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const confirmExtensionProposal=document.createElement('button');
+  confirmExtensionProposal.type='button'; confirmExtensionProposal.textContent='Potwierdź propozycję zasięgu B'; confirmExtensionProposal.className='secondary';
+  confirmExtensionProposal.addEventListener('click',()=>{
+    const input=read(false), computed=calculate(input);
+    if(computed.errors || computed.supportExtension?.proposal===null) { $('message').textContent='Uzupełnij dane podpór, l_eff oraz dostępne zasięgi przed potwierdzeniem propozycji.'; return; }
+    extensionConfirmationFor=EC2.extensionConfirmationKey(computed.input);
+    invalidate();
+    $('message').textContent='Potwierdzono propozycję zasięgu B dla bieżącej geometrii. Zmiana założeń unieważni to potwierdzenie.';
+  });
+  geometryInputs.append(useExtensionProposal,confirmExtensionProposal);
   group('Materiały, przyczepność i współczynniki',[
     string('concrete','Klasa betonu (opis)'),string('steel','Klasa stali (opis)'),
     ...nums([['fck','f_ck [MPa]'],['fctm','f_ctm [MPa]'],['fctk','f_ctk,0.05 [MPa]'],['fyk','f_yk [MPa]'],
@@ -198,8 +217,10 @@
       if (key === 'reverseLoad.mode' && input.reverseLoad === undefined) value = 'known';
       if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
       if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
+      if(key==='extensionMode'&&imported===undefined&&input.extension!==null&&input.extension!==undefined) value='manual';
       setControlValue({type,control},value);
     }
+    extensionConfirmationFor=input.extensionConfirmationFor ?? null;
     previousDirection=input.direction ?? defaults.direction;
     if (!directionData[previousDirection]) directionData[previousDirection] = snapshotDirection(input);
     const s = input.sgu || {};
@@ -213,6 +234,7 @@
     syncBearing2Mode();
     syncLegacyOtherSupport();
     syncLeffMode();
+    syncExtensionMode();
   }
   const optionalNumber = id => { const value=$(id)?.value?.trim(); return value ? Number(value) : null; };
   function readSgu() {
@@ -241,6 +263,7 @@
         (type === 'number' || key === 'eta1' || key === 'kM') ? raw === '' ? null : Number(raw) : raw;
       put(data,key,value);
     }
+    data.extensionConfirmationFor=extensionConfirmationFor;
     if (persistDirection) directionData[data.direction] = snapshotDirection(data);
     data.directionData = structuredClone(directionData);
     data.reverseLoad.gkIncludesSelfWeight = data.reverseLoad.gkIncludesSelfWeight === 'yes' ? true :
@@ -250,6 +273,14 @@
   }
 
   function valueText(value) { return value === null || value === undefined || value === '' ? 'brak danych' : String(value).replace('.', ','); }
+  function syncExtensionMode(calculated=null) {
+    const mode=controls.find(item=>item.key==='extensionMode')?.control.value;
+    const manual=controls.find(item=>item.key==='extension');
+    if(manual) manual.control.closest('label').hidden=mode!=='manual';
+    const proposal=calculated?.supportExtension?.proposal;
+    confirmExtensionProposal.disabled=mode!=='proposal'||!Number.isFinite(proposal);
+    useExtensionProposal.hidden=mode==='proposal';
+  }
   function renderSgu(sgu) {
     const node=$('sgu-result'); if(!node||!sgu)return;
     node.style.whiteSpace='pre-wrap'; node.style.overflowWrap='anywhere'; node.style.fontSize='12px'; node.style.lineHeight='1.35';
@@ -391,26 +422,35 @@
     putText('span-effective-field-1', 'l_eff,auto wg §5.3.2.2 = '+valueText(calculated?.autoSpan)+' mm');
     const extension=calculated?.edges?.find(edge=>edge.id==='support')?.layers?.[0]?.entries?.find(entry=>entry.title==='Wymagany zasięg w przęśle');
     putText('extension-field-1',extension?.value===null||extension?.value===undefined?'lₛ,req = brak danych':'lₛ,req = 0,2 × '+valueText(calculated?.input?.leff)+' = '+valueText(extension.value)+' mm');
-    putText('extension-field-2', 'lₛ,przyj = '+valueText(input.extension)+' mm');
+    const extensionResult=calculated?.supportExtension;
+    putText('extension-field-2', extensionResult?.mode==='manual'
+      ? 'lₛ,przyjęte ręcznie = '+valueText(extensionResult.adopted)+' mm · przyjęty wymiar'
+      : extensionResult?.proposal===null ? 'Propozycja = brak danych · uzupełnij l_eff'
+        : 'Propozycja = '+valueText(extensionResult?.proposal)+' mm · '+(extensionResult?.confirmed?'potwierdzona':'do potwierdzenia'));
+    const extensionField=svg.querySelector('#extension-field-2');
+    if(extensionField) extensionField.dataset.fields=input.extensionMode==='manual'?'extension':'';
+    const extensionGroup=svg.querySelector('#extension');
+    if(extensionGroup) extensionGroup.dataset.fields=input.extensionMode==='manual'?'extension':'';
     const spanInput=svg.querySelector('#span-input');
     if(spanInput) spanInput.dataset.fields='ln bearing1';
     const spanInputField=svg.querySelector('#span-input-field-2');
     if(spanInputField) spanInputField.dataset.fields='bearing1';
     const rightDim=svg.querySelector('#upper-extension-dimension');
     if(rightDim) {
-      rightDim.dataset.fields='extension';
+      rightDim.dataset.fields=input.extensionMode==='manual'?'extension':'';
       const paths=rightDim.querySelectorAll('path');
       const wallFace=Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)&&Number.isFinite(input.ringHeight)?1020+input.wallOffset*0.4:null;
-      const leftFace=wallFace!==null&&Number.isFinite(input.extension)?wallFace-input.extension*0.4:null;
+      const displayedExtension=extensionResult?.mode==='manual'?extensionResult.adopted:extensionResult?.proposal;
+      const leftFace=wallFace!==null&&Number.isFinite(displayedExtension)?wallFace-displayedExtension*0.4:null;
       const visible=input.edges.includes('support')&&leftFace!==null;
       rightDim.style.display=visible?'':'none';
-      paths.forEach(path=>path.style.display=visible?'':'none');
+      paths.forEach(path=>{path.style.display=visible?'':'none';path.setAttribute('stroke-dasharray',extensionResult?.mode==='proposal'&&!extensionResult?.confirmed?'5 4':'');});
       if(leftFace!==null) {
         if(paths[0]) paths[0].setAttribute('d',`M${leftFace} 445 V495 M${wallFace} 445 V495`);
         if(paths[1]) paths[1].setAttribute('d',`M${leftFace} 489 H${wallFace}`);
         if(paths[2]) paths[2].setAttribute('d',`M${leftFace-6} 495 L${leftFace+6} 483 M${wallFace-6} 495 L${wallFace+6} 483`);
         const center=(leftFace+wallFace)/2, box=rightDim.querySelector('rect'), label=rightDim.querySelector('text');
-        if(box) box.setAttribute('x',center-141); if(label) { label.setAttribute('x',center); label.textContent='lₛ,przyj = '+valueText(input.extension)+' mm'; }
+        if(box) box.setAttribute('x',center-141); if(label) { label.setAttribute('x',center); label.textContent=extensionResult?.mode==='proposal'?'Propozycja = '+valueText(displayedExtension)+' mm':'lₛ,przyjęte = '+valueText(displayedExtension)+' mm'; }
       }
     }
     if(freeDim) {
@@ -563,6 +603,7 @@
   const syncInteractive = () => {
     const input=read(), preview=calculate(input);
     renderInteractive(input,preview.errors ? null : preview);
+    syncExtensionMode(preview.errors ? null : preview);
     setDiagramExports(!preview.errors);
     return preview;
   };
@@ -605,6 +646,10 @@
     };
   }
   function invalidate() {
+    if(extensionConfirmationFor) {
+      const current=calculate(read(false));
+      if(current.errors || EC2.extensionConfirmationKey(current.input)!==extensionConfirmationFor) extensionConfirmationFor=null;
+    }
     result = null;
     $('results').hidden = true;
     renderReverseLoad(null);
@@ -626,6 +671,7 @@
         const fallback=get(defaults,item.key) ?? (item.type === 'checkbox' ? false : null);
         setControlValue(item,restored ? get(restored,item.key) : fallback);
       }
+      extensionConfirmationFor=restored?.extensionConfirmationFor ?? null;
       previousDirection=nextDirection;
       invalidate();
       $('message').textContent='Kierunek zmieniony: dane rozpiętości, zbrojenia i oddziaływań wyczyszczono. Potwierdź je osobno dla wybranego kierunku.';

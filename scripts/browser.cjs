@@ -110,13 +110,15 @@ async function run() {
     }
     assert.match(await page.locator('#interactive-diagram').innerText(),/nie w skali/);
     await importData(fixture);
-    const supportedPreview={...structuredClone(fixture),edges:['support'],leffMode:'manual',leff:5000,extension:700,lGeom:800,
+    const supportedPreview={...structuredClone(fixture),edges:['support'],leffMode:'manual',leff:5000,extensionMode:'manual',extension:700,lGeom:800,
       simple:true,partial:true,wall:250,wallOffset:200,bearing1:240,bearing2:50};
     await importData(supportedPreview);
+    assert.equal(await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').evaluate(el=>el.closest('label').hidden),false,
+      'manual adopted extension remains an editable value');
     assert.match(await page.locator('#extension-field-1').textContent(),/0,2 × 5000 = 1000 mm/);
-    assert.match(await page.locator('#upper-extension-dimension').textContent(),/lₛ,przyj = 700 mm/);
-    await page.getByLabel('B · zasięg przyjęty od lica [mm]').fill('');
-    await page.getByLabel('B · zasięg przyjęty od lica [mm]').dispatchEvent('input');
+    assert.match(await page.locator('#upper-extension-dimension').textContent(),/lₛ,przyjęte = 700 mm/);
+    await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').fill('');
+    await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').dispatchEvent('input');
     assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','empty adopted extension clears the dimension instead of retaining 700 mm');
     assert.equal(await page.locator('#diagram-svg').isDisabled(),false,'valid incomplete data may export a current SVG with its review status');
     const derivedSupport={...structuredClone(fixture),edges:['support'],simple:true,leffMode:'auto',ln:4000,bearing1:250,bearing2:250,
@@ -125,11 +127,16 @@ async function run() {
     assert.equal(await page.getByLabel('Źródło t₂').inputValue(),'auto-overlap');
     const manualT2State=await page.getByLabel('t₂ ręczne [mm] (używane tylko w trybie ręcznym)').evaluate(el=>({hidden:el.hidden,parentHidden:el.closest('label')?.hidden,display:getComputedStyle(el.closest('label')).display}));
     assert.equal(manualT2State.parentHidden,true,'auto mode does not request redundant manual t2 input: '+JSON.stringify(manualT2State));
+    assert.equal(await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').evaluate(el=>el.closest('label').hidden),true,
+      'proposal mode does not invite a second manual extension entry');
     assert.equal(await page.getByLabel('Legacy: drugie oparcie dla pozostałych obliczeń [mm]').inputValue(),'40');
     const legacyRoundTrip=JSON.parse((await downloaded('save')).toString());
     assert.equal(legacyRoundTrip.input.otherSupport,40,'unused legacy geometry is preserved through JSON export');
     assert.match(await page.locator('#span-formula').textContent(),/t₂ = b_overlap.*50 mm/);
     assert.match(await page.locator('#span-formula').textContent(),/l_eff,auto.*4105 mm/);
+    assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 830 mm · do potwierdzenia/);
+    await page.getByRole('button',{name:'Potwierdź propozycję zasięgu B'}).click();
+    assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 830 mm · potwierdzona/);
     assert.match(await page.locator('#span-effective-field-1').textContent(),/l_eff,auto wg §5\.3\.2\.2 = 4105 mm/);
     const manualLeffInput=page.getByLabel('Rozpiętość efektywna ręczna l_eff [mm]');
     assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true,'auto l_eff does not show a blank manual field');
@@ -143,6 +150,7 @@ async function run() {
     assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true);
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 840 mm · do potwierdzenia/,'changed span invalidates stale proposal confirmation');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#span-formula').textContent(),/250 mm/,'derived formula updates when a geometry source changes');
     await importData(fixture);

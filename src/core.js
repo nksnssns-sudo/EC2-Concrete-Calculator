@@ -32,7 +32,7 @@
     noShearSteel: false, sameStress: false, useBlockZ: false, peak: true,
     Mspan: null, Msupport: null, V: null, N: null, T: null, spanArea: null,
     FfreeTop: null, FfreeBottom: null, FsupportTop: null, FsupportBottom: null, zTop: null, zBottom: null,
-    dTop: null, dMin: null, shift: null, extension: null, transverse: '',
+    dTop: null, dMin: null, shift: null, extension: null, extensionMode: 'proposal', extensionConfirmationFor: null, transverse: '',
     geometry: {
       free: { top: {}, bottom: {} },
       support: { top: {}, bottom: {} }
@@ -50,6 +50,8 @@
     check(['auto','manual'].includes(p.leffMode ?? 'manual'), 'Tryb l_eff musi być automatyczny lub ręczny.');
     check(['auto-overlap','manual'].includes(p.bearing2Mode ?? 'manual'), 'Źródło t₂ musi być automatyczne lub ręczne.');
     check(p.secondSupportConfirmed === undefined || typeof p.secondSupportConfirmed === 'boolean', 'Potwierdzenie tożsamości drugiego oparcia musi być logiczne.');
+    check(['proposal','manual'].includes(p.extensionMode ?? 'manual'), 'Źródło zasięgu B musi być propozycją lub ręczne.');
+    check(p.extensionConfirmationFor === undefined || p.extensionConfirmationFor === null || typeof p.extensionConfirmationFor === 'string', 'Potwierdzenie propozycji zasięgu B ma nieprawidłowy format.');
     for (const key of ['h', 'cover', 'fck', 'fctm', 'fctk', 'fyk', 'Es', 'gc', 'gs', 'acc', 'act', 'round', 'aggregate']) {
       check(known(p[key]) && p[key] > 0, key + ' musi być dodatnie.');
     }
@@ -477,6 +479,11 @@
   }
 
   const mergeStatus = list => list.includes(FAIL) ? FAIL : list.includes(REVIEW) ? REVIEW : PASS;
+  function extensionConfirmationKey(input) {
+    const fields = ['edges','direction','simple','partial','h','ln','leffMode','leff','bearing1','bearing2','bearing2Mode',
+      'secondSupportConfirmed','ringWidth','wall','wallOffset','lGeom','round'];
+    return JSON.stringify(fields.map(key => key === 'edges' ? [...(input.edges || [])].sort() : input[key] ?? null));
+  }
 
   const CHODOR = {
     perimeter: [[1,.712],[1.5,.878],[2,.932],[2.5,.969],[3,.985],[3.5,.992],[4,.996],[4.5,.998],[5,.999],[100,1]],
@@ -518,7 +525,14 @@
     const autoSpan = supportBearingStatus === FAIL ? null : autoSpanCandidate;
     const leffMode = raw.leffMode ?? 'manual';
     const appliedSpan = leffMode === 'manual' ? raw.leff : autoSpan;
-    const p = { ...raw, bearing2Mode, bearing2: appliedBearing2, leffMode, leff: appliedSpan };
+    const extensionMode = raw.extensionMode ?? (known(raw.extension) ? 'manual' : 'proposal');
+    const extensionRequired = raw.edges.includes('support') && raw.partial && known(appliedSpan) ? 0.2 * appliedSpan : null;
+    const extensionProposal = known(extensionRequired) ? Math.ceil(extensionRequired / raw.round) * raw.round : null;
+    const expectedExtensionConfirmation = extensionConfirmationKey({ ...raw, bearing2: appliedBearing2, leffMode, leff: appliedSpan });
+    const extensionConfirmed = extensionMode === 'proposal' && known(extensionProposal) && raw.extensionConfirmationFor === expectedExtensionConfirmation;
+    const adoptedExtension = extensionMode === 'manual' ? raw.extension : extensionConfirmed ? extensionProposal : null;
+    const p = { ...raw, bearing2Mode, bearing2: appliedBearing2, leffMode, leff: appliedSpan, extensionMode,
+      extension: adoptedExtension, extensionProposal, extensionRequired, extensionConfirmed };
     const chord = chodor(raw);
     const common = recorder();
     let spanGeometry = REVIEW;
@@ -556,6 +570,14 @@
         p.edges.includes('support') ? 'brak potwierdzonego prostego układu dwóch podpór' : 'brak krawędzi podpartej po dwóch stronach',
         null, 'mm', ec('5.3.2.2'), 'Nie zastosowano wzoru poza właściwym przypadkiem; wybierz uzasadniony model lub jawny tryb ręczny.', {status:REVIEW});
     }
+    if (known(extensionProposal) && p.edges.includes('support')) common.step('PRAWA · propozycja przyjętego zasięgu',
+      'l_s,prop = q ⌈l_s,req/q⌉', n(raw.round)+' × ⌈'+n(extensionRequired)+'/'+n(raw.round)+'⌉', extensionProposal, 'mm',
+      'Propozycja wykonawcza; EN 1992-1-1:2004, §9.3.1.2(2)',
+      'Wartość propozycji nie jest długością rzeczywiście ułożonego pręta. Wymaga jawnego potwierdzenia albo odrębnego ręcznego wymiaru.', {
+        status: extensionMode === 'manual' ? REVIEW : extensionConfirmed ? PASS : REVIEW,
+        conclusion: extensionMode === 'manual' ? 'Porównaj zasięg ręczny z propozycją i dostępną geometrią.' :
+          extensionConfirmed ? 'Użytkownik potwierdził przyjęcie propozycji; nie potwierdza to rzeczywistego wykonania.' : 'Potwierdź propozycję, aby użyć jej jako przyjętego wymiaru.'
+      });
     const m = materials(p, common);
     const depth = bar => p.h - (bar.axis ?? p.cover + bar.phi / 2);
     const dBottom = depth(p.bottom);
@@ -758,14 +780,20 @@
     }
     const freeGeometryStatus = p.edges.includes('free') && freeAdopted !== null ? common.check('Geometria jawnego założenia l_s,free','l_s,free','≤','l_geom',freeAdopted,p.lGeom,'mm',
       'Geometria węzła','Sprawdza tylko, czy przyjęty zasięg mieści się między licem lewego wieńca i licem prawego muru; nie ustanawia wymogu normowego.') : NA;
-    const supportExtensionGeometryStatus = p.edges.includes('support') && p.extension !== null ? common.check('Geometria zasięgu PRAWA','l_s,przyjęte','≤','l_geom',p.extension,p.lGeom,'mm',
+    const supportExtensionProposalGeometryStatus = p.edges.includes('support') && extensionMode === 'proposal' && known(extensionProposal)
+      ? common.check('Geometria propozycji zasięgu PRAWA','l_s,prop','≤','l_geom',extensionProposal,p.lGeom,'mm',
+        'Geometria węzła','Oddzielna kontrola, czy propozycja mieści się w dostępnej odległości l_geom.') : NA;
+    const supportExtensionGeometryStatus = p.edges.includes('support') && p.extension !== null ? common.check('Geometria przyjętego zasięgu PRAWA','l_s,przyj','≤','l_geom',p.extension,p.lGeom,'mm',
       'Geometria węzła','Sprawdza możliwość zmieszczenia zasięgu w podanej odległości do drugiego lica; wymagane minimum EC2 jest sprawdzane oddzielnie.') : NA;
     const finalEdges = edges.map(edge => ({ ...edge, status: mergeStatus([edge.status,
       ...(edge.id === 'free' ? [freeGeometryStatus] : []),
-      ...(edge.id === 'support' ? [supportExtensionGeometryStatus] : [])
+      ...(edge.id === 'support' ? [supportExtensionProposalGeometryStatus, supportExtensionGeometryStatus] : [])
     ]) }));
     const status = mergeStatus([spanCapacityStatus, ...finalEdges.map(edge => edge.status)]);
-    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus, edges: finalEdges, chodor: chord, status };
+    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus,
+      supportExtension: { required: extensionRequired, proposal: extensionProposal, adopted: adoptedExtension, mode: extensionMode, confirmed: extensionConfirmed,
+        available: p.lGeom, proposalGeometryStatus: supportExtensionProposalGeometryStatus, adoptedGeometryStatus: supportExtensionGeometryStatus },
+      edges: finalEdges, chodor: chord, status };
   }
 
   const SGUSources = {
@@ -900,7 +928,7 @@
   }
 
 
-  const api = { defaults, calculate, calculateSgu, ecmFromClass: sguEcmFromClass, number, area, density, steelArea, chodor, PASS, FAIL, REVIEW, NA };
+  const api = { defaults, calculate, calculateSgu, ecmFromClass: sguEcmFromClass, number, area, density, steelArea, chodor, extensionConfirmationKey, PASS, FAIL, REVIEW, NA };
   if (typeof module !== 'undefined') module.exports = api;
   else root.EC2 = api;
 })(globalThis);
