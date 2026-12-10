@@ -6,4 +6,7 @@
 .grid output.auto-calculated{display:block;width:100%;font:inherit;padding:.45rem .55rem}
 .auto-result-row[hidden]{display:none}
 .auto-field-legend{font-size:.82rem;color:var(--muted);margin:.35rem 0 0}
+.numbered-field .field-caption{display:flex;gap:.35rem;align-items:flex-start}
+.field-number{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;border-radius:50%;background:#165969;color:#fff;font-size:.78rem;font-weight:700;line-height:1;flex:none}
+.numbered-field.check .field-caption{flex:1}
 [data-fields]{cursor:pointer}[data-fields]:focus,[data-fields]:hover{filter:drop-shadow(0 0 3px #f0ad4e);outline:none}#interactive{margin-bottom:1rem}#interactive-diagram{max-height:82vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#edf2f7;overscroll-behavior:contain}#interactive-diagram svg{display:block;width:100%;height:auto;min-width:560px}@media(max-width:600px){#interactive-diagram svg{width:720px;max-width:none}#interactive-diagram{max-height:72vh}.shell{width:min(100% - 20px,1120px)}}

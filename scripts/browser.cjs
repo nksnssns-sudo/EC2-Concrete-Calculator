@@ -35,6 +35,9 @@ async function run() {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin+'/index.html');
     assert.equal(await page.getByLabel('Tryb główny SGU').inputValue(),'reverse','reverse-load mode is the primary default');
+    const geometryNumbers=page.locator('details').filter({hasText:'Geometria i zbrojenie istniejące'}).locator('.numbered-field .field-number');
+    assert.equal(await geometryNumbers.count(),33,'geometry and existing reinforcement inputs are numbered');
+    assert.deepEqual(await geometryNumbers.allTextContents(),Array.from({length:33},(_,i)=>String(i+1)),'geometry input numbering is sequential');
     const fixture = {...structuredClone(defaults), reverseLoad:{...structuredClone(defaults.reverseLoad),mode:'known'}, edges:['free'], leffMode:'manual', freeModel:true, sameStress:true, simple:true,
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
