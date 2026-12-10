@@ -491,6 +491,24 @@ test('confirmed overlap supplies readonly t2, while missing confirmation and inv
   p.wallOffset=null; r=calculate(p); assert.equal(r.supportOverlap,null); assert.equal(r.supportBearingStatus,REVIEW); assert.equal(r.autoSpan,null);
 });
 
+test('core owns automatic closest-layer axes and preserves manual axes independently',()=>{
+  const p=input({h:160,cover:25,top:{phi:8,spacing:400,axis:null,present:true},bottom:{phi:12,spacing:200,axis:null,present:true},stirrupDiameter:20});
+  let r=calculate(p);
+  assert.equal(r.axes.top.value,29); assert.equal(r.axes.bottom.value,31);
+  assert.equal(r.axes.top.source,'auto'); assert.equal(r.dBottom,129);
+  p.cover=30; r=calculate(p);
+  assert.equal(r.axes.top.value,34); assert.equal(r.axes.bottom.value,36); assert.equal(r.dBottom,124);
+  p.top={phi:8,spacing:400,axis:35,axisMode:'manual',present:true}; p.cover=31; r=calculate(p);
+  assert.equal(r.axes.top.value,35); assert.equal(r.axes.top.source,'manual','manual axis does not move with cover changes');
+  assert.equal(r.axes.bottom.value,37); assert.equal(r.dBottom,123);
+  p.top={phi:10,spacing:400,axis:null,axisMode:'auto',present:true}; r=calculate(p);
+  assert.equal(r.axes.top.value,36,'auto axis follows the bar diameter');
+  assert.equal(r.axes.bottom.value,37,'bottom layer remains independently resolved');
+  p.top.axisMode='manual'; p.top.axis=33; p.cover=32; assert.ok(calculate(p).errors.some(error=>error.includes('top')),'manual axis inside the required cover is invalid');
+  p.top.axisMode='manual'; p.top.axis=null; p.cover=25; r=calculate(p);
+  assert.equal(r.axes.top.value,null); assert.equal(r.axes.top.status,REVIEW,'missing manual axis remains REVIEW instead of being replaced by auto');
+});
+
 test('legacy otherSupport round-trips without being used as t2 and differing values surface for review',()=>{
   const p=input({edges:['support'],simple:true,ln:3760,bearing1:240,bearing2:240,leffMode:'auto',ringWidth:240,wall:240,wallOffset:0,otherSupport:900});
   const result=calculate(p);

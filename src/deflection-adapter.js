@@ -42,8 +42,7 @@
       (reverseLoad?.valid === true ? reverseLoad.pqp : null) :
       (sguResult?.loadReview === false ? sguResult.pqp : null);
     const fctEff = raw.sgu?.fctEff;
-    const dCompression = top?.present === false ? 0 :
-      known(top?.axis) ? top.axis : known(top?.phi) && known(raw.cover) ? raw.cover + top.phi / 2 : null;
+    const dCompression = top?.present === false ? 0 : known(top?.axis) ? top.axis : null;
 
     if (!model.confirmed) {
       return engine.calculateDeflection({ model });

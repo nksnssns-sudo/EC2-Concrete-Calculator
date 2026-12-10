@@ -14,7 +14,7 @@
   const directionScoped = new Set([
     'ln','bearing1','bearing2','bearing2Mode','secondSupportConfirmed','otherSupport','leff','leffMode','extension','extensionMode','extensionConfirmationFor','Mspan','Msupport','V','N','T','spanArea',
     'FfreeTop','FfreeBottom','FsupportTop','FsupportBottom','dTop','dMin','zTop','zBottom','shift',
-    'top.phi','top.spacing','top.axis','top.present','bottom.phi','bottom.spacing','bottom.axis','bottom.present'
+    'top.phi','top.spacing','top.axis','top.axisMode','top.present','bottom.phi','bottom.spacing','bottom.axis','bottom.axisMode','bottom.present'
   ]);
   const get = (obj,key) => key.split('.').reduce((value,part) => value?.[part],obj);
   function put(obj,key,value) {
@@ -49,6 +49,16 @@
     if (manual) manual.control.closest('label').hidden = automatic;
     const field = $('span-effective-field-2');
     if (field) field.style.display = automatic ? 'none' : '';
+  }
+  function syncAxisModes() {
+    for (const key of ['top','bottom']) {
+      const mode=controls.find(item=>item.key===key+'.axisMode')?.control.value;
+      const axis=controls.find(item=>item.key===key+'.axis');
+      if(axis) {
+        axis.control.closest('label').hidden=mode!=='manual';
+        if(mode==='auto') axis.control.value='';
+      }
+    }
   }
   function fields(items) {
     const grid = document.createElement('div');
@@ -133,7 +143,8 @@
     select('extensionMode','Źródło przyjętego zasięgu B',[['proposal','Propozycja z l_s,req (wymaga potwierdzenia)'],['manual','Ręczny wymiar przyjęty']]),
     ...['top','bottom'].flatMap(key => {
       const side = key === 'top' ? 'Góra' : 'Dół';
-      return [...nums([[key+'.phi',side+' · średnica [mm]'],[key+'.spacing',side+' · rozstaw [mm]'],[key+'.axis',side+' · oś od najbliższego lica [mm]']]),
+      return [select(key+'.axisMode',side+' · źródło osi',[['auto','Automatycznie z otuliny i średnicy'],['manual','Ręczna rzeczywista oś']]),
+        ...nums([[key+'.phi',side+' · średnica [mm]'],[key+'.spacing',side+' · rozstaw [mm]'],[key+'.axis',side+' · ręczna oś od najbliższego lica [mm]']]),
         check(key+'.present',side+' · pręty dochodzą do przekroju zakotwienia')];
     }),
     string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice [mm], rozdziel spacjami','list']
@@ -163,6 +174,16 @@
     $('message').textContent='Potwierdzono propozycję zasięgu B dla bieżącej geometrii. Zmiana założeń unieważni to potwierdzenie.';
   });
   geometryInputs.append(useExtensionProposal,confirmExtensionProposal);
+  for(const [key,side] of [['top','górną'],['bottom','dolną']]) {
+    const resetAxis=document.createElement('button'); resetAxis.type='button'; resetAxis.className='secondary';
+    resetAxis.textContent='Przywróć oś '+side+' automatyczną';
+    resetAxis.addEventListener('click',()=>{
+      controls.find(item=>item.key===key+'.axis').control.value='';
+      const mode=controls.find(item=>item.key===key+'.axisMode');
+      mode.control.value='auto'; mode.control.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    geometryInputs.append(resetAxis);
+  }
   group('Materiały, przyczepność i współczynniki',[
     string('concrete','Klasa betonu (opis)'),string('steel','Klasa stali (opis)'),
     ...nums([['fck','f_ck [MPa]'],['fctm','f_ctm [MPa]'],['fctk','f_ctk,0.05 [MPa]'],['fyk','f_yk [MPa]'],
@@ -218,6 +239,9 @@
       if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
       if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
       if(key==='extensionMode'&&imported===undefined&&input.extension!==null&&input.extension!==undefined) value='manual';
+      if(['top.axisMode','bottom.axisMode'].includes(key)&&imported===undefined) {
+        const side=key.split('.')[0]; value=input[side]?.axis!==null&&input[side]?.axis!==undefined?'manual':'auto';
+      }
       setControlValue({type,control},value);
     }
     extensionConfirmationFor=input.extensionConfirmationFor ?? null;
@@ -235,6 +259,7 @@
     syncLegacyOtherSupport();
     syncLeffMode();
     syncExtensionMode();
+    syncAxisModes();
   }
   const optionalNumber = id => { const value=$(id)?.value?.trim(); return value ? Number(value) : null; };
   function readSgu() {
@@ -323,13 +348,18 @@
     if (!host.querySelector('svg')) host.innerHTML = EC2Template;
     const svg = host.querySelector('svg');
     const putText = (id, value) => { const node = svg.querySelector('#'+id+' text'); if (node) node.textContent = value; };
-    const axis = bar => Number.isFinite(bar.axis) ? bar.axis : Number.isFinite(input.cover) && Number.isFinite(bar.phi) ? input.cover + bar.phi / 2 : null;
     putText('ring-field-1', 'b_w = '+valueText(input.ringWidth)+' mm');
     putText('ring-field-2', 'h_w = '+valueText(input.ringHeight)+' mm');
     putText('top-field-1', 'Ø'+valueText(input.top.phi)+' / '+valueText(input.top.spacing)+' mm');
-    putText('top-field-2', 'oś = '+(Number.isFinite(input.top.axis) ? valueText(axis(input.top)) : valueText(input.cover)+' + '+valueText(input.top.phi)+'/2 = '+valueText(axis(input.top)))+' mm');
+    putText('top-field-2', calculated?.axes?.top ? calculated.axes.top.formula+' = '+calculated.axes.top.substitution+' mm' : 'y_g = brak danych');
     putText('bottom-field-1', 'Ø'+valueText(input.bottom.phi)+' / '+valueText(input.bottom.spacing)+' mm');
-    putText('bottom-field-2', 'oś = '+(Number.isFinite(input.bottom.axis) ? valueText(axis(input.bottom)) : valueText(input.cover)+' + '+valueText(input.bottom.phi)+'/2 = '+valueText(axis(input.bottom)))+' mm');
+    putText('bottom-field-2', calculated?.axes?.bottom ? calculated.axes.bottom.formula+' = '+calculated.axes.bottom.substitution+' mm' : 'y_d = brak danych');
+    for(const key of ['top','bottom']) {
+      const source=calculated?.axes?.[key]?.source;
+      const fields=source==='manual'?key+'.phi '+key+'.spacing '+key+'.axis':key+'.phi '+key+'.spacing';
+      const group=svg.querySelector('#'+key); if(group) group.dataset.fields=fields;
+      const axisField=svg.querySelector('#'+key+'-field-2'); if(axisField) axisField.dataset.fields=source==='manual'?key+'.axis':'';
+    }
     putText('slab-field-1', 'h = '+valueText(input.h)+' mm');
     putText('slab-field-2', 'c_nom = '+valueText(input.cover)+' mm');
     putText('stirrups-field-1', 'Ø strzemion = '+valueText(input.stirrupDiameter)+' mm');
@@ -604,6 +634,7 @@
     const input=read(), preview=calculate(input);
     renderInteractive(input,preview.errors ? null : preview);
     syncExtensionMode(preview.errors ? null : preview);
+    syncAxisModes();
     setDiagramExports(!preview.errors);
     return preview;
   };
@@ -668,7 +699,7 @@
       directionData[previousDirection]=snapshotDirection(current);
       const restored=directionData[nextDirection];
       for (const item of controls) if (directionScoped.has(item.key)) {
-        const fallback=get(defaults,item.key) ?? (item.type === 'checkbox' ? false : null);
+        const fallback=get(defaults,item.key) ?? (item.key.endsWith('.axisMode') ? 'auto' : item.type === 'checkbox' ? false : null);
         setControlValue(item,restored ? get(restored,item.key) : fallback);
       }
       extensionConfirmationFor=restored?.extensionConfirmationFor ?? null;
@@ -681,6 +712,7 @@
     syncBearing2Mode();
     syncLegacyOtherSupport();
     syncLeffMode();
+    syncAxisModes();
   });
   $('interactive-diagram').addEventListener('click', event => {
     const callout = event.target.closest('[data-fields]');

@@ -57,11 +57,13 @@
     edge.layers.forEach(layer=>{
       const primary=layer.bars.find(bar=>bar.type==='podstawowe')||layer.bars[0];
       if(!primary) return;
-      const explicitAxis=finite(p[layer.key].axis), axis=explicitAxis?p[layer.key].axis:p.cover+primary.phi/2;
+      const axis=finite(p[layer.key].axis)?p[layer.key].axis:null;
+      if(axis===null) { out+=label(Math.min(slabA,slabB)+8,sy(layer.key==='top'?p.cover:p.h-p.cover),layerName(layer.key)+' · oś nieokreślona',10,muted); return; }
+      const explicitAxis=p[layer.key].axisMode==='manual';
       const axisY=layer.key==='top'?axis:p.h-axis, yy=sy(axisY), color=primary.type==='podstawowe'?base:add;
       out+=line(Math.min(slabA,slabB),yy,Math.max(slabA,slabB),yy,color,Math.max(1.5,primary.phi*scale));
       out+=label(Math.min(slabA,slabB)+8,yy-5,layerName(layer.key)+' Ø'+primary.phi,11,color);
-      out+=label(Math.min(slabA,slabB)+8,yy+13,(explicitAxis?'oś zdefiniowana':'oś przyjęta z c_nom')+' od góry = '+mm(axisY),10,muted);
+      out+=label(Math.min(slabA,slabB)+8,yy+13,(explicitAxis?'oś ręczna':'oś automatyczna')+' od góry = '+mm(axisY),10,muted);
     });
 
     const coverModel=models.find(x=>finite(x.model.stirrupClear)&&finite(x.model.barRadius))?.model;

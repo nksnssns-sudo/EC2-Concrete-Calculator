@@ -69,7 +69,23 @@ async function run() {
     assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
     assert.equal(await page.getByLabel('Tryb główny SGU').inputValue(),'known','legacy JSON retains the known-load Stage-A path');
     assert.equal(await page.getByLabel('Grubość h [mm]').inputValue(),String(fixture.h));
-    await importData(fixture);
+    await importData({...structuredClone(fixture),dTop:null,dMin:null,zBottom:null});
+    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'auto','legacy null axis defaults to automatic derivation');
+    assert.match(await page.locator('#top-field-2').textContent(),/y_g.*29 mm/);
+    await page.getByLabel('Otulina nominalna c_nom [mm]').fill('30');
+    await page.getByLabel('Otulina nominalna c_nom [mm]').dispatchEvent('input');
+    assert.match(await page.locator('#top-field-2').textContent(),/34 mm/,'auto axis updates on cover edit');
+    await page.getByLabel('Góra · źródło osi').selectOption('manual');
+    const topAxisInput=page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]');
+    assert.equal(await topAxisInput.evaluate(el=>el.closest('label').hidden),false);
+    await topAxisInput.fill('35'); await topAxisInput.dispatchEvent('input');
+    await page.getByLabel('Otulina nominalna c_nom [mm]').fill('31');
+    await page.getByLabel('Otulina nominalna c_nom [mm]').dispatchEvent('input');
+    assert.match(await page.locator('#top-field-2').textContent(),/35 \(dana ręczna\)/,'manual axis stays fixed when cover changes');
+    await page.getByRole('button',{name:'Przywróć oś górną automatyczną'}).click();
+    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'auto');
+    assert.equal(await topAxisInput.evaluate(el=>el.closest('label').hidden),true);
+    assert.match(await page.locator('#top-field-2').textContent(),/35 mm/,'reset-to-auto restores current cover-derived axis');
     const directionalFixture={...structuredClone(fixture),direction:'X',ln:4100,bearing1:200,bearing2:200,leff:4300,leffMode:'manual'};
     await importData(directionalFixture);
     const directionSelect=page.locator('#fields > details').first().locator('select').nth(1);
@@ -83,12 +99,19 @@ async function run() {
     }
     await page.getByLabel('Góra · pręty dochodzą do przekroju zakotwienia').check();
     await page.getByLabel('Dół · pręty dochodzą do przekroju zakotwienia').check();
+    await page.getByLabel('Góra · źródło osi').selectOption('manual');
+    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').fill('42');
+    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
     const directionalJson=JSON.parse(await downloaded('save'));
     assert.equal(directionalJson.input.directionData.X.ln,4100,'JSON retains X data');
     assert.equal(directionalJson.input.directionData.Y.ln,3200,'JSON retains Y data');
     await importData(directionalJson.input);
     await directionSelect.selectOption('X');
     assert.equal(await page.getByLabel('Rozpiętość w świetle l_n [mm]').inputValue(),'4100','switching back restores X instead of reusing Y');
+    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'auto','X keeps its own automatic axis mode');
+    await directionSelect.selectOption('Y');
+    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'manual','Y restores its independent manual axis mode');
+    assert.equal(await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').inputValue(),'42','Y restores its actual axis value');
     await importData(fixture);
     await page.locator('#support-anchor-field-1').click();
     assert.equal(await page.locator('#fields details.sub').filter({hasText:'B · pręty górne'}).evaluate(node=>node.open),true,
@@ -300,7 +323,7 @@ async function run() {
     assert.match(supportSvg,/data-sweep="1"/);
     assert.match(supportSvg,/zakres \[-25; 275\] mm/);
     assert.match(supportSvg,/EN 1992-1-1:2004/);
-    assert.match(supportSvg,/oś przyjęta z c_nom od góry = 209 mm/);
+    assert.match(supportSvg,/oś automatyczna od góry = 209 mm/);
     assert.ok(supportSvg.includes('l_dost = 222,26 mm'));
     await page.locator('#drawing svg').screenshot({path:path.join(out,'supported-edge.png')});
     const overload={...structuredClone(json.input),edges:['support'],Mspan:60,Msupport:0};
