@@ -178,5 +178,20 @@
       "inputs": { "ld_mm": 4000, "ls_free_mm": 800 },
       "expected": { "source": "Założenie detalu", "status": "DO SPRAWDZENIA", "ec2_minimum": false }
     }
+  },
+  "issue_5_sgu": {
+    "elastic_strip": {
+      "inputs": { "b_mm": 1000, "h_mm": 240, "Ecm_MPa": 31000, "phi": 2, "pqp_kNm2": 8 },
+      "expected": { "Ig_mm4": 1152000000, "q_N_per_mm": 8, "Eceff_MPa": 10333.333333333334, "w_perimeter_L3512_mm": 1.331232395734767, "w_corners_L6012_mm": 11.431724153407258, "w_one_way_L4000_mm": 2.240143369175627 }
+    },
+    "limits": {
+      "inputs": { "perimeter_Llim_mm": 4000, "corners_Llim_mm": 6000 },
+      "expected": { "wlim250_perimeter_mm": 16, "wlim250_corners_mm": 24, "proposal_requires_confirmation": true }
+    },
+    "quasi_permanent_combination": {
+      "inputs": { "gk_kNm2": 5, "gk_includes_self_weight": true, "qk_kNm2": [4], "psi2": [0.5] },
+      "expected": { "pqp_kNm2": 7, "adding_separate_self_weight_when_included": "error" }
+    },
+    "scope": { "stage_B": "DO SPRAWDZENIA", "sgn_isolation": true, "cracked_deflection": "not calculated" }
   }
 }
