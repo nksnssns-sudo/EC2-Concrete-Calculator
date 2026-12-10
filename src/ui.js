@@ -56,7 +56,7 @@
   group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
       ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
-      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','Rzeczywista szerokość drugiego oparcia t₂ [mm]'],['otherSupport','Szerokość drugiego oparcia (pozostałe obliczenia) [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · zasięg przyjęty od lica [mm]'],['freeExtension','A · zasięg założenia detalu l_s,free [mm]']]),
+      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','Rzeczywista szerokość drugiego oparcia t₂ [mm]'],['otherSupport','Szerokość drugiego oparcia (pozostałe obliczenia) [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · zasięg przyjęty od lica [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
     select('leffMode','Źródło l_eff',[['auto','Automatycznie wg EC2'],['manual','Ręcznie']]),
     ...['top','bottom'].flatMap(key => {
       const side = key === 'top' ? 'Góra' : 'Dół';
@@ -161,8 +161,10 @@
     putText('span-effective-field-2', 'l_eff ręczne = '+valueText(input.leff)+' mm');
     putText('extension-field-2', 'lₛ przyjęte = '+valueText(input.extension)+' mm');
     putText('geometric-length', 'l_geom = '+valueText(input.lGeom)+' mm');
+    const freeBase=Number.isFinite(input.freeLd)?0.2*input.freeLd:null;
+    const freeAdopted=Math.max(freeBase??-Infinity,input.freeExtension??-Infinity);
     const freeDim=svg.querySelector('#free-upper-extension-dimension');
-    if(freeDim) { freeDim.dataset.fields='freeExtension'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free = '+valueText(input.freeExtension)+' mm †';label.setAttribute('class','default-value');} }
+    if(freeDim) { freeDim.dataset.fields='freeLd'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free = '+valueText(Number.isFinite(freeAdopted)?freeAdopted:null)+' mm †';label.setAttribute('class','default-value');} }
     const ref=svg.querySelector('#reference-section');
     if(ref) {
       for(const path of ref.querySelectorAll('path')) {
@@ -233,6 +235,31 @@
     putText('span-effective-field-1', 'l_eff,auto = '+valueText(geom?.value)+' mm');
     const extension=calculated?.edges?.find(edge=>edge.id==='support')?.layers?.[0]?.entries?.find(entry=>entry.title==='Wymagany zasięg w przęśle');
     putText('extension-field-1',extension?.value===null||extension?.value===undefined?'lₛ,req = brak danych; warunek 9.3.1.2(2)':'lₛ,req = 0,2 l_eff = '+valueText(extension.value)+' mm');
+    const rightDim=svg.querySelector('#upper-extension-dimension');
+    if(rightDim) {
+      const paths=rightDim.querySelectorAll('path');
+      const wallFace=Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)&&Number.isFinite(input.ringHeight)?1020+input.wallOffset*0.4:null;
+      const leftFace=wallFace!==null&&Number.isFinite(input.extension)?wallFace-input.extension*0.4:null;
+      paths.forEach(path=>path.style.display=leftFace===null?'none':'');
+      if(leftFace!==null) {
+        if(paths[0]) paths[0].setAttribute('d',`M${leftFace} 445 V495 M${wallFace} 445 V495`);
+        if(paths[1]) paths[1].setAttribute('d',`M${leftFace} 489 H${wallFace}`);
+        if(paths[2]) paths[2].setAttribute('d',`M${leftFace-6} 495 L${leftFace+6} 483 M${wallFace-6} 495 L${wallFace+6} 483`);
+        const center=(leftFace+wallFace)/2, box=rightDim.querySelector('rect'), label=rightDim.querySelector('text');
+        if(box) box.setAttribute('x',center-141); if(label) label.setAttribute('x',center);
+      }
+    }
+    if(freeDim) {
+      const paths=freeDim.querySelectorAll('path'), rightFace=Number.isFinite(freeAdopted)?180+freeAdopted*0.4:null;
+      paths.forEach(path=>path.style.display=rightFace===null?'none':'');
+      if(rightFace!==null) {
+        if(paths[0]) paths[0].setAttribute('d',`M180 445 V495 M${rightFace} 445 V495`);
+        if(paths[1]) paths[1].setAttribute('d',`M180 489 H${rightFace}`);
+        if(paths[2]) paths[2].setAttribute('d',`M174 495 L186 483 M${rightFace-6} 495 L${rightFace+6} 483`);
+        const center=(180+rightFace)/2, box=freeDim.querySelector('rect'), label=freeDim.querySelector('text');
+        if(box) box.setAttribute('x',center-141); if(label) label.setAttribute('x',center);
+      }
+    }
     const a1=Number.isFinite(input.bearing1)?Math.min(input.h/2,input.bearing1/2):null;
     const a2=Number.isFinite(input.bearing2)?Math.min(input.h/2,input.bearing2/2):null;
     putText('span-formula','a₁ = min(h/2;t₁/2) = '+(a1===null?'brak danych':valueText(a1)+' mm')+'; a₂ = min(h/2;t₂/2) = '+(a2===null?'brak danych':valueText(a2)+' mm'));
@@ -242,7 +269,7 @@
     const spanFootnote=svg.querySelector('text[x="44"][y="1108"]');
     if(spanFootnote) spanFootnote.textContent=a1!==null&&a2!==null?'* t₁ = '+valueText(input.bearing1)+' mm; t₂ = '+valueText(input.bearing2)+' mm; h = '+valueText(input.h)+' mm. Zasięg wg §9.3.1.2(2), gdy warunek ma zastosowanie.':'* l_eff wg EC2 wymaga h oraz rzeczywistych szerokości obu oparć t₁, t₂.';
     const freeFootnote=svg.querySelector('text[x="44"][y="1133"]');
-    if(freeFootnote) freeFootnote.textContent='† LEWA: lₛ,free jest założeniem detalu; nie jest wymogiem EC2 ani automatycznym sprawdzeniem.';
+    if(freeFootnote) freeFootnote.textContent=freeBase===null?'† LEWA: brak l_d; 0,2·l_d nie jest wyznaczone. Wartość/korekta pozostaje założeniem detalu, nie wymogiem EC2.':'† LEWA: lₛ,free = 0,2·l_d = 0,2×'+valueText(input.freeLd)+' = '+valueText(freeBase)+' mm; '+(Number.isFinite(input.freeExtension)?'korekta '+valueText(input.freeExtension)+' mm; ':'')+'założenie detalu, nie wymóg EC2.';
     for (const field of svg.querySelectorAll('text[data-fields="lx"], text[data-fields="ly"]')) {
       const key = field.dataset.fields;
       field.textContent = key + ' = ' + valueText(input[key]) + ' mm';

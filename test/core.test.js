@@ -395,10 +395,12 @@ test('right extension follows applied EC2 l_eff; free-edge extension stays a sep
   p.extension=700; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,FAIL);
   p.extension=800; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,PASS);
   p.extension=null; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,REVIEW);
-  const free=calculate(input({edges:['free'],freeExtension:800}));
+  const free=calculate(input({edges:['free'],freeLd:4000,freeExtension:800}));
   const assumption=free.common.find(x=>x.title.includes('jawne założenie detalu dla l_s'));
   assert.equal(assumption.value,800); assert.equal(assumption.status,REVIEW);
   assert.match(assumption.source,/brak wymogu EC2/);
+  const correction=calculate(input({edges:['free'],freeLd:4000,freeExtension:900})).common.find(x=>x.title.includes('korekta przyjętego zasięgu'));
+  assert.equal(correction.value,900); assert.equal(correction.status,REVIEW);
 });
 
 test('Chodor table interpolation is independent from every EC2 result; one-way and missing inputs are explicit',()=>{

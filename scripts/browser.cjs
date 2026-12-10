@@ -38,6 +38,7 @@ async function run() {
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
     fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
+    fixture.lGeom=3760; fixture.freeLd=4000;
     fixture.Msupport=0; fixture.FsupportBottom=100;
     const down={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
     fixture.geometry.free.bottom.basic={...down};
@@ -60,7 +61,7 @@ async function run() {
       return fs.readFile(await item.path());
     };
     const legacy={...structuredClone(fixture)};
-    for (const key of ['leffMode','bearing1','bearing2','lx','ly','plateWork','lGeom']) delete legacy[key];
+    for (const key of ['leffMode','bearing1','bearing2','lx','ly','plateWork','lGeom','freeLd','freeExtension']) delete legacy[key];
     await importData(legacy);
     assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
     assert.equal(await page.getByLabel('Grubość h [mm]').inputValue(),String(fixture.h));
@@ -84,10 +85,11 @@ async function run() {
     await page.getByLabel('Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]').fill('3760');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/l_geom = 3760 mm/);
-    page.once('dialog',dialog=>dialog.accept('700'));
+    page.once('dialog',dialog=>dialog.accept('4000'));
     await page.locator('#free-upper-extension-dimension').click();
-    assert.equal(await page.getByLabel('A · zasięg założenia detalu l_s,free [mm]').inputValue(),'700');
+    assert.equal(await page.getByLabel('A · l_d dla jawnego założenia 0,2·l_d [mm]').inputValue(),'4000');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#interactive-diagram').innerText(),/lₛ,free = 800 mm/);
     const ec2BeforeChodor=await page.locator('#summary').innerText();
     await page.locator('#fields details').filter({hasText:'Plan płyty — Chodor'}).locator('summary').click();
     await page.getByLabel('lₓ — wymiar X dla Chodora [mm]').fill('6000');

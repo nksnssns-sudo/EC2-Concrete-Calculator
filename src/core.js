@@ -10,7 +10,7 @@
   const defaults = {
     edges: ['free', 'support'], mode: 'actions', annex: '', direction: 'X', concrete: 'C25/30', steel: 'B500',
     h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: 0, stirrupDiameter: null, cover: 25, ln: null, leff: null, leffMode: 'auto', bearing1: null, bearing2: null, otherSupport: null,
-    lx: null, ly: null, plateWork: 'perimeter', lGeom: null, freeExtension: null,
+    lx: null, ly: null, plateWork: 'perimeter', lGeom: null, freeLd: null, freeExtension: null,
     fck: 25, fctm: 2.6, fctk: 1.8, fyk: 500, Es: 200000, gc: 1.5, gs: 1.15, acc: 1, act: 1,
     eta1: 1, alphas: [1, 1, 1, 1, 1], aggregate: 16, round: 10, unify: true,
     top: { phi: 8, spacing: 400, axis: null, present: true },
@@ -53,11 +53,11 @@
     check(known(p.kA) && p.kA > 0 && p.kA <= 1, 'kA musi należeć do (0, 1].');
     check(p.kM === 0.25 || (p.kM === 0.15 && p.reduction), 'kM = 0,15 wymaga potwierdzenia dopuszczalności.');
     for (const key of ['Mspan', 'FfreeTop', 'FfreeBottom', 'FsupportTop', 'FsupportBottom', 'spanArea', 'extension', 'freeExtension']) {
-      check(p[key] === null || (known(p[key]) && p[key] >= 0), key + ' musi być nieujemne lub puste.');
+      check(p[key] === undefined || p[key] === null || (known(p[key]) && p[key] >= 0), key + ' musi być nieujemne lub puste.');
     }
     for (const key of ['Msupport', 'V', 'N', 'T']) check(p[key] === null || known(p[key]), 'Nieprawidłowe ' + key + '.');
-    for (const key of ['ln', 'leff', 'bearing1', 'bearing2', 'otherSupport', 'ringWidth', 'ringHeight', 'wall', 'dTop', 'dMin', 'zTop', 'zBottom', 'shift', 'lx', 'ly', 'lGeom']) {
-      check(p[key] === null || (known(p[key]) && p[key] > 0), key + ' musi być dodatnie lub puste.');
+    for (const key of ['ln', 'leff', 'bearing1', 'bearing2', 'otherSupport', 'ringWidth', 'ringHeight', 'wall', 'dTop', 'dMin', 'zTop', 'zBottom', 'shift', 'lx', 'ly', 'lGeom', 'freeLd']) {
+      check(p[key] === undefined || p[key] === null || (known(p[key]) && p[key] > 0), key + ' musi być dodatnie lub puste.');
     }
     check(p.stirrupDiameter === null || (known(p.stirrupDiameter) && p.stirrupDiameter >= 0 && p.stirrupDiameter <= 40), 'Średnica strzemion musi wynosić 0–40 mm lub być pusta.');
     check(p.wallOffset === null || known(p.wallOffset), 'Przesunięcie ściany względem wieńca musi być liczbą lub być puste.');
@@ -699,11 +699,18 @@
     const chodorLog = common.step('Chodor · rozpiętość równoważna informacyjna', 'l_eff,Ch = s · l_min',
       chord.status === PASS ? n(chord.coefficient)+' × '+n(chord.min) : chord.reason, chord.leff, 'mm', 'Chodor-Projekt, tab. 1–2',
       chord.reason+' l_eff,Ch nie wpływa na EC2, M/V/F, zbrojenie, zakotwienie, l_s ani h.', {status:chord.status});
-    if(p.edges.includes('free')) common.step('Swobodna krawędź · jawne założenie detalu dla l_s', 'l_s,free = wartość przyjęta przez projektanta',
-      n(p.freeExtension), p.freeExtension, 'mm', 'Założenie detalu; brak wymogu EC2 0,2 l_d dla wolnej krawędzi',
-      'To wyłącznie pole do jawnego przyjęcia zasięgu; brak automatycznego minimum ani statusu SPEŁNIA. Nie korzysta z l_eff,Ch.', {status:REVIEW,
-        conclusion:p.freeExtension===null?'Podaj lub ustal l_s,free w detalu; parametr nie stanowi sprawdzenia normowego.':'Założenie wpisane. Potrzebna niezależna weryfikacja detalu.'});
-    if(p.edges.includes('free')&&p.freeExtension!==null) common.check('Geometria jawnego założenia l_s,free','l_s,free','≤','l_geom',p.freeExtension,p.lGeom,'mm',
+    const freeBase=known(p.freeLd)?0.2*p.freeLd:null;
+    const freeAdopted=[freeBase,p.freeExtension].filter(known).reduce((max,value)=>Math.max(max,value),null);
+    if(p.edges.includes('free')) {
+      common.step('Swobodna krawędź · jawne założenie detalu dla l_s', 'l_s,free,base = 0,2 l_d',
+        freeBase===null?'brak podanego l_d':'0,2 × '+n(p.freeLd), freeBase, 'mm', 'Założenie detalu; brak wymogu EC2 0,2 l_d dla wolnej krawędzi',
+        'Wartość 0,2 l_d jest wyłącznie jawnym założeniem detalowania. Nie stanowi wymagania ani kontroli EC2.', {status:REVIEW,
+          conclusion:freeBase===null?'Podaj l_d przyjęte do założenia lub zdefiniuj korektę; nie powstaje status SPEŁNIA.':'Założenie jest jawne i wymaga niezależnej weryfikacji.'});
+      if(p.freeExtension!==null&&p.freeExtension!==undefined) common.step('Swobodna krawędź · korekta przyjętego zasięgu', 'l_s,free,przyj = max(0,2 l_d; korekta)',
+        'max('+n(freeBase)+'; '+n(p.freeExtension)+')',freeAdopted,'mm','Założenie użytkownika',
+        'Korekta jest propozycją detalu; wynik pozostaje DO SPRAWDZENIA i nie jest kontrolą normową.',{status:REVIEW});
+    }
+    if(p.edges.includes('free')&&freeAdopted!==null) common.check('Geometria jawnego założenia l_s,free','l_s,free','≤','l_geom',freeAdopted,p.lGeom,'mm',
       'Geometria węzła','Sprawdza tylko, czy przyjęty zasięg mieści się między licem lewego wieńca i licem prawego muru; nie ustanawia wymogu normowego.');
     if(p.edges.includes('support')&&p.extension!==null) common.check('Geometria zasięgu PRAWA','l_s,przyjęte','≤','l_geom',p.extension,p.lGeom,'mm',
       'Geometria węzła','Sprawdza możliwość zmieszczenia zasięgu w podanej odległości do drugiego lica; wymagane minimum EC2 jest sprawdzane oddzielnie.');

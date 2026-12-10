@@ -175,7 +175,7 @@
       "expected": { "required_mm": 800, "700_status": "NIE SPEŁNIA", "800_status": "SPEŁNIA" }
     },
     "free_edge_extension": {
-      "inputs": { "ls_free_mm": 800 },
+      "inputs": { "ld_mm": 4000, "ls_free_mm": 800 },
       "expected": { "source": "Założenie detalu", "status": "DO SPRAWDZENIA", "ec2_minimum": false }
     }
   }

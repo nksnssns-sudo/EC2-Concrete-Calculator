@@ -34,7 +34,7 @@ Samodzielny pakiet do pracy offline: [`release/ec2-concrete-calculator-v0.2.0-be
 
 To wydanie służy wyłącznie ocenie i testom. Nie jest zatwierdzonym narzędziem projektowym ani kompletnym sprawdzeniem konstrukcji. Nie weryfikuje automatycznie krajowego załącznika, SGU, pełnej statyki, ścinania, skręcania, stateczności, odporności pożarowej ani kompletnego detalu. Każde założenie i status **DO SPRAWDZENIA** wymagają oceny projektanta.
 
-Wersja 0.2.0-beta dodaje interaktywne wywołki z szablonu v8, rzeczywiste szerokości oparć dla automatycznego `l_eff`, przełączanie trybu ręcznego, jawne założenie `l_s,free` oraz informacyjny moduł Chodor. `l_eff,Ch` nie jest używane w obliczeniach EC2. Kliknięcie/aktywacja wywołki w schemacie otwiera odpowiadające pole formularza. Schemat można wyeksportować osobno w SVG/PNG; raport HTML zawiera aktualną wersję schematu.
+Wersja 0.2.0-beta dodaje interaktywne wywołki z szablonu v8, rzeczywiste szerokości oparć dla automatycznego `l_eff`, przełączanie trybu ręcznego, jawne założenie `l_s,free = 0,2·l_d` z osobną korektą ręczną oraz informacyjny moduł Chodor. `l_eff,Ch` nie jest używane w obliczeniach EC2. Kliknięcie/aktywacja wywołki w schemacie otwiera odpowiadające pole formularza. Schemat można wyeksportować osobno w SVG/PNG; raport HTML zawiera aktualną wersję schematu.
 
 Zrzuty z testów Chromium: [schemat desktop w całości](review/issue-3/interactive-desktop.png) · [widok mobilny · lewa część](review/issue-3/interactive-mobile.png) · [widok mobilny · prawa część](review/issue-3/interactive-mobile-right.png).
 
