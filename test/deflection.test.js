@@ -90,12 +90,30 @@ test('L/500 is an independently modelled post-installation increment, not total 
   assert.equal(result.limits.l500Increment.status, PASS);
 });
 
+test('curvature integration converges and creep increases the long-term mechanical deflection', () => {
+  const loaded = input({ service: { pqp: 30, phi: 2, duration: 'long-term' } });
+  const n200 = calculateDeflection({ ...loaded, integrationSegments: 200 });
+  const n400 = calculateDeflection({ ...loaded, integrationSegments: 400 });
+  assert.equal(n200.limits.l250.status, FAIL, 'visible warning is retained when the local L/250 comparison exceeds');
+  assert.ok(Math.abs(n400.deflection.mechanical - n200.deflection.mechanical) / n400.deflection.mechanical < 0.001,
+    'doubling Simpson stations converges the cracked response');
+  const shortTerm = calculateDeflection(input({ service: { pqp: 8, phi: 0, duration: 'short-term' } }));
+  const longTerm = calculateDeflection(input({ service: { pqp: 8, phi: 2, duration: 'long-term' } }));
+  assert.ok(longTerm.deflection.mechanical > shortTerm.deflection.mechanical, 'explicit creep raises the long-term response');
+});
+
 test('explicit zero load and zero shrinkage remain valid zeros', () => {
   const result = calculateDeflection(input({ service: { pqp: 0, phi: 0, duration: 'short-term' }, shrinkage: { epsilonCs: 0, source: 'zero case' }, history: { incrementalPqp: 0, phi: 0, duration: 'short-term', epsilonCs: 0 } }));
   assert.equal(result.valid, true);
   assert.equal(result.deflection.mechanical, 0);
   assert.equal(result.deflection.shrinkage, 0);
   assert.equal(result.deflection.total, 0);
+});
+
+test('incomplete post-installation history cannot masquerade as an L/500 result', () => {
+  const result = calculateDeflection(input({ history: { confirmed: false } }));
+  assert.equal(result.limits.l500Increment.deflection, null);
+  assert.equal(result.limits.l500Increment.status, REVIEW);
 });
 
 test('unsupported models, missing real reinforcement and invalid geometry do not fabricate deflection', () => {
