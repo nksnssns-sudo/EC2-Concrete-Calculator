@@ -1,0 +1,11 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const { validate } = require('./validate-dependency-map.cjs');
+const root = path.resolve(__dirname, '../..');
+const map = JSON.parse(fs.readFileSync(path.join(__dirname, 'dependency-map.json'), 'utf8'));
+test('canonical dependency map validates at its pinned baseline workspace', () => assert.deepEqual(validate(map, root), { ok: true, errors: [] }));
+test('validator rejects a dangling edge in an intentionally broken map', () => { const broken = structuredClone(map); broken.edges[0].to = 'missing.node'; const result = validate(broken, root); assert.equal(result.ok, false); assert.ok(result.errors.some(error => error.includes('dangling edge'))); });
+test('validator rejects forbidden SGU feedback into SGN', () => { const broken = structuredClone(map); broken.edges.push({ id:'broken-feedback', from:'sgu.stagea', to:'sgn.result', type:'data', computation:true, condition:'bad', nullSemantics:'bad', invalidation:'bad' }); const result = validate(broken, root); assert.equal(result.ok, false); assert.ok(result.errors.some(error => error.includes('forbidden SGU'))); });
