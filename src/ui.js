@@ -148,7 +148,7 @@
   const geometryInputs=group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
       ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
-      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · ręczny przyjęty zasięg od lica podpory [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
+      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · ręczny przyjęty zasięg od lica podpory [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta l_s,free [mm] (l_s,free,przyj = 0,2·l_d + korekta)']]),
     select('bearing2Mode','Źródło t₂',[['manual','Ręcznie'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
     check('secondSupportConfirmed','Potwierdzam, że nakładanie ściany i wieńca jest rzeczywistym drugim oparciem B w tym kierunku'),
     select('leffMode','Źródło l_eff',[['auto','Automatycznie wg EC2'],['manual','Ręcznie']]),
@@ -174,6 +174,7 @@
   }
   addAutoDisplay('bearing2','t₂ wyznaczone automatycznie [mm]');
   addAutoDisplay('leff','Rozpiętość efektywna automatyczna l_eff [mm]');
+  addAutoDisplay('extension','B · l_s,przyj automatyczne (0,2·l_eff) [mm]');
   addAutoDisplay('top.axis','Góra · automatyczna oś od najbliższego lica [mm]');
   addAutoDisplay('bottom.axis','Dół · automatyczna oś od najbliższego lica [mm]');
   const autoFieldLegend=document.createElement('p');
@@ -267,6 +268,7 @@
       const imported = get(input,key);
       let value = key.startsWith('edges.') ? input.edges.includes(key.slice(6)) : imported === undefined ? get(defaults,key) : imported;
       if (key === 'reverseLoad.mode' && input.reverseLoad === undefined) value = 'known';
+      if (key === 'freeExtension' && (value === null || value === undefined || value === '')) value = 0;
       if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
       if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
       if(key==='extensionMode'&&imported===undefined&&input.extension!==null&&input.extension!==undefined) value='manual';
@@ -331,17 +333,24 @@
   function valueText(value) { return value === null || value === undefined || value === '' ? 'brak danych' : String(value).replace('.', ','); }
   function syncAutoDisplays(calculated) {
     const values={
-      bearing2:calculated?.derivedBearing2,
-      leff:calculated?.autoSpan,
-      'top.axis':calculated?.axes?.top?.value,
-      'bottom.axis':calculated?.axes?.bottom?.value
+      bearing2:calculated?.supportGeometry?.overlap,
+      leff:calculated?.supportGeometry?.automaticSpan,
+      extension:calculated?.supportExtension?.proposal,
+      'top.axis':calculated?.axes?.top,
+      'bottom.axis':calculated?.axes?.bottom
     };
-    for(const [key,{value}] of autoDisplays) value.textContent=valueText(values[key]);
+    for(const [key,{value}] of autoDisplays) {
+      const item=values[key];
+      if(item&&typeof item==='object'&&'formula' in item) value.textContent=item.formula+'; '+item.substitution+' = '+valueText(item.value)+' mm';
+      else if(key==='extension') value.textContent='lₛ,req = 0,2 × l_eff = '+valueText(item)+' mm';
+      else value.textContent=valueText(item)+' mm';
+    }
   }
   function syncExtensionMode(calculated=null) {
     const mode=controls.find(item=>item.key==='extensionMode')?.control.value;
     const manual=controls.find(item=>item.key==='extension');
     if(manual) manual.control.closest('label').hidden=mode!=='manual';
+    if(autoDisplays.has('extension')) autoDisplays.get('extension').row.hidden=mode!=='proposal';
     const proposal=calculated?.supportExtension?.proposal;
     confirmExtensionProposal.disabled=mode!=='proposal'||!Number.isFinite(proposal);
     useExtensionProposal.hidden=mode==='proposal';
