@@ -521,6 +521,7 @@
         common.step('Ręczna rozpiętość efektywna', 'l_eff,applied = l_eff,user', n(p.leff), p.leff, 'mm', 'Dane użytkownika',
           autoSpan===null ? 'Automatyczne porównanie wymaga ln oraz dwóch rzeczywistych szerokości oparcia.' : 'Porównaj z wartością automatyczną '+n(autoSpan)+' mm.', {status:autoSpan===null?REVIEW:NA});
         if (autoSpan !== null) spanGeometry = mergeStatus([supportBearingStatus, common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.')]);
+        else if (supportBearingStatus === FAIL) spanGeometry = FAIL;
       } else {
         spanGeometry = autoSpan === null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : supportBearingStatus;
       }
