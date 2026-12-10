@@ -73,6 +73,7 @@ for (const data of fixture.supported_edge_scenarios) test('support fixture · '+
 
 test('MRd reference and uniform load inference are independent opt-ins', () => {
   const p=scenario(fixture.supported_edge_scenarios[1]);
+  Object.assign(p,{ringWidth:250,wall:240,wallOffset:0,bearing2:240});
   p.V=null;
   assert.equal(calculate(p).edges[0].layers[1].force,null);
   p.udl=true;
@@ -371,9 +372,9 @@ test('simple-span geometry rejects inconsistent UDL reference inference', () => 
   assert.equal(inconsistent.edges[0].status,FAIL);
 });
 
-test('automatic and manual effective span use actual supports and never assume wall width',()=>{
+test('automatic and manual effective span use identified actual supports',()=>{
   assert.equal(defaults.wallOffset,0);
-  const p=input({edges:['support'],simple:true,ln:3760,bearing1:240,bearing2:240,leffMode:'auto',wall:900,otherSupport:900});
+  const p=input({edges:['support'],simple:true,ln:3760,bearing1:240,bearing2:240,leffMode:'auto',ringWidth:250,wall:240,wallOffset:0,otherSupport:900});
   const automatic=calculate(p);
   assert.equal(automatic.common.find(x=>x.title==='Rozpiętość w schemacie swobodnie podpartym').value,4000);
   p.bearing1=null;
@@ -401,6 +402,31 @@ test('right extension follows applied EC2 l_eff; free-edge extension stays a sep
   assert.match(assumption.source,/brak wymogu EC2/);
   const correction=calculate(input({edges:['free'],freeLd:4000,freeExtension:900})).common.find(x=>x.title.includes('korekta przyjętego zasięgu'));
   assert.equal(correction.value,900); assert.equal(correction.status,REVIEW);
+});
+
+test('extension geometry accepts ≤, rejects overflow, and propagates the result to its edge', () => {
+  const p=input({edges:['support'],simple:true,partial:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lGeom:800,extension:800});
+  let result=calculate(p);
+  let geometry=result.common.find(entry=>entry.title==='Geometria zasięgu PRAWA');
+  assert.equal(geometry.status,PASS,'800 ≤ 800 is accepted');
+  p.extension=900;
+  result=calculate(p);
+  geometry=result.common.find(entry=>entry.title==='Geometria zasięgu PRAWA');
+  assert.equal(geometry.status,FAIL,'900 > 800 is rejected');
+  assert.equal(result.edges[0].status,FAIL,'geometry failure reaches the supported-edge status');
+  p.extension=null;
+  result=calculate(p);
+  assert.equal(result.common.some(entry=>entry.title==='Geometria zasięgu PRAWA'),false,'missing adopted extension is not coerced to zero');
+});
+
+test('automatic span does not use a conflicting real support geometry or inactive manual l_eff', () => {
+  const p=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:250,ringWidth:250,wall:250,wallOffset:200,leff:3500,udl:true});
+  const result=calculate(p);
+  assert.equal(result.supportOverlap,50);
+  assert.equal(result.supportBearingStatus,FAIL);
+  assert.equal(result.input.leff,null,'conflicting t₂ cannot feed automatic l_eff');
+  assert.equal(result.common.find(entry=>entry.title==='Tożsamość drugiego oparcia dla l_eff').status,FAIL);
+  assert.equal(result.edges[0].layers[1].force,null,'unconfirmed automatic span cannot feed UDL shear');
 });
 
 test('Chodor table interpolation is independent from every EC2 result; one-way and missing inputs are explicit',()=>{
