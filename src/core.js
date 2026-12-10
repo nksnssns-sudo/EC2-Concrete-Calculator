@@ -763,7 +763,8 @@
     let length = null, lengthSource = '', spanSubstitution = 'brak danych', chordResult = null;
     if (shared.plateWork === 'one-way') {
       length = positiveOrNull(shared.leff, 'l_eff');
-      lengthSource = 'Rzeczywiste l_eff wg EN 1992-1-1:2004, §5.3.2.2; kierunek ' + (shared.direction || 'brak danych');
+      lengthSource = (shared.leffMode === 'manual' ? 'Ręczne l_eff — dane użytkownika; sprawdzić rzeczywiste podpory wg ' : 'l_eff wg ') +
+        'EN 1992-1-1:2004, §5.3.2.2; kierunek ' + (shared.direction || 'brak danych');
       spanSubstitution = shared.leffMode === 'manual' ? 'ręczne l_eff' :
         [shared.ln,known(h)?Math.min(h/2,shared.bearing1/2):null,known(h)?Math.min(h/2,shared.bearing2/2):null].map(v=>known(v)?v:'brak danych').join(' + ');
     } else if (['perimeter','corners'].includes(shared.plateWork)) {
@@ -776,9 +777,9 @@
     const gk = positiveOrNull(data.gk, 'g_k', true);
     const gsw = positiveOrNull(data.gsw, 'Dodatkowy ciężar własny', true);
     const phi = positiveOrNull(data.phi, 'φ(t,t₀)', true);
-    const ecm = positiveOrNull(data.ecm ?? sguEcmFromClass(shared.fck), 'E_cm');
+    let ecm = positiveOrNull(data.ecm ?? sguEcmFromClass(shared.fck), 'E_cm');
     const fct = positiveOrNull(data.fctEff, 'f_ct,eff');
-    if (known(data.ecm) && !String(data.ecmReason || '').trim()) errors.push('Korekta E_cm wymaga uzasadnienia.');
+    if (known(data.ecm) && !String(data.ecmReason || '').trim()) { errors.push('Korekta E_cm wymaga uzasadnienia.'); ecm = null; }
     let pqp = null, loadFormula = 'p_qp — brak danych', loadSubstitution='brak danych', loadReview = false;
     if (data.loadMode === 'direct') {
       pqp = positiveOrNull(data.pqp, 'p_qp', true);
@@ -786,44 +787,60 @@
       loadSubstitution=pqp===null?'brak danych':String(pqp);
       loadReview = pqp === null;
     } else if (data.loadMode === 'combination') {
-      if (gk !== null && data.gkIncludesSelfWeight === true && gsw !== null) errors.push('Ciężar własny wpisano jako uwzględniony w g_k oraz dodatkowo — ryzyko podwójnego uwzględnienia.');
+      const doubleCountedSelfWeight = gk !== null && data.gkIncludesSelfWeight === true && gsw !== null;
+      if (doubleCountedSelfWeight) { errors.push('Ciężar własny wpisano jako uwzględniony w g_k oraz dodatkowo — ryzyko podwójnego uwzględnienia.'); loadReview = true; }
       if (gk !== null && data.gkIncludesSelfWeight === false && gsw === null) loadReview = true;
-      if (gk !== null && typeof data.gkIncludesSelfWeight === 'boolean' &&
+      if (!doubleCountedSelfWeight && gk !== null && typeof data.gkIncludesSelfWeight === 'boolean' &&
           !(data.gkIncludesSelfWeight === false && gsw === null)) {
         const actions = Array.isArray(data.actions) ? data.actions : [];
         let variable = 0;
-        for (const [i, action] of actions.entries()) {
+        for (const [i, rawAction] of actions.entries()) {
+          const action = rawAction && typeof rawAction === 'object' ? rawAction : {};
           const q = positiveOrNull(action.qk, 'q_k,' + (i + 1), true);
           const psi = positiveOrNull(action.psi2, 'ψ₂,' + (i + 1), true);
-          if (psi !== null && psi > 1) errors.push('ψ₂,' + (i + 1) + ' nie może przekraczać 1.');
+          if (psi !== null && psi > 1) { errors.push('ψ₂,' + (i + 1) + ' nie może przekraczać 1.'); loadReview = true; }
           if (q === null || psi === null) loadReview = true;
           else variable += q * psi;
         }
         if (actions.length === 0) loadReview = true;
         if (!loadReview) {
           pqp = gk + (data.gkIncludesSelfWeight ? 0 : gsw) + variable;
-          loadFormula = 'p_qp = g_k' + (data.gkIncludesSelfWeight ? '' : ' + g_sw') + ' + Σ(ψ₂,i q_k,i) = ' + pqp + ' kN/m²';
-          loadSubstitution=[gk,...(data.gkIncludesSelfWeight?[]:[gsw]),...actions.map(action=>action.psi2*action.qk)].join(' + ');
+          if (!known(pqp)) { errors.push('Kombinacja quasi-stała przekracza zakres liczbowy.'); pqp = null; loadReview = true; }
+          else {
+            loadFormula = 'p_qp = g_k' + (data.gkIncludesSelfWeight ? '' : ' + g_sw') + ' + Σ(ψ₂,i q_k,i) = ' + pqp + ' kN/m²';
+            loadSubstitution=[gk,...(data.gkIncludesSelfWeight?[]:[gsw]),...actions.map(action=>String(action.psi2)+' × '+String(action.qk))].join(' + ');
+          }
         }
       } else loadReview = true;
     } else loadReview = true;
-    const q = pqp === null ? null : pqp * b / 1000;
-    const ig = h === null ? null : b * h ** 3 / 12;
-    const eeff = ecm !== null && phi !== null ? ecm / (1 + phi) : null;
-    const w = q !== null && length !== null && eeff !== null && ig !== null
+    let q = pqp === null ? null : pqp * b / 1000;
+    if (q !== null && !known(q)) { errors.push('Obciążenie liniowe q przekracza zakres liczbowy.'); q = null; }
+    let ig = h === null ? null : b * h ** 3 / 12;
+    if (ig !== null && !known(ig)) { errors.push('I_g przekracza zakres liczbowy.'); ig = null; }
+    let eeff = ecm !== null && phi !== null ? ecm / (1 + phi) : null;
+    if (eeff !== null && (!known(eeff) || eeff <= 0)) { errors.push('E_c,eff musi być dodatnie i mieścić się w zakresie liczbowym.'); eeff = null; }
+    let w = q !== null && length !== null && eeff !== null && ig !== null
       ? 5 * q * length ** 4 / (384 * eeff * ig) : null;
+    if (w !== null && !known(w)) { errors.push('Ugięcie w_I przekracza zakres liczbowy.'); w = null; }
     const planDimensionsKnown=known(shared.lx)&&shared.lx>0&&known(shared.ly)&&shared.ly>0;
     const proposedLimitLength = shared.plateWork === 'perimeter' ? (planDimensionsKnown?Math.min(shared.lx, shared.ly):null) :
       shared.plateWork === 'corners' ? (planDimensionsKnown?Math.max(shared.lx, shared.ly):null) : length;
-    const limitLength = positiveOrNull(data.limitLength, 'L_lim') ?? proposedLimitLength;
-    if (known(data.limitLength) && !String(data.limitReason || '').trim()) errors.push('Korekta L_lim wymaga uzasadnienia.');
-    const limitConfirmed = shared.plateWork === 'one-way' && !known(data.limitLength) && known(length) ||
-      data.limitConfirmed === true || (known(data.limitLength) && Boolean(String(data.limitReason || '').trim()));
+    const limitOverrideSupplied = data.limitLength !== null && data.limitLength !== undefined && data.limitLength !== '';
+    const parsedLimit = positiveOrNull(data.limitLength, 'L_lim');
+    const manualLimitValid = limitOverrideSupplied && known(parsedLimit) && Boolean(String(data.limitReason || '').trim());
+    if (limitOverrideSupplied && known(parsedLimit) && !String(data.limitReason || '').trim()) errors.push('Korekta L_lim wymaga uzasadnienia.');
+    const limitLength = limitOverrideSupplied ? (manualLimitValid ? parsedLimit : null) : proposedLimitLength;
+    const limitConfirmed = shared.plateWork === 'one-way' && !limitOverrideSupplied && known(length) ||
+      (!limitOverrideSupplied && data.limitConfirmed === true) || manualLimitValid;
     const w250 = known(limitLength) && limitLength > 0 ? limitLength / 250 : null;
-    const utilization = w !== null && w250 !== null && w250 > 0 ? w / w250 : null;
-    const oneWayMoment = shared.plateWork === 'one-way' && q !== null && length !== null ? q * length ** 2 / 8 : null;
-    const wI = h !== null ? b * h ** 2 / 6 : null;
-    const mcr = fct !== null && wI !== null ? fct * wI : null;
+    let utilization = w !== null && w250 !== null && w250 > 0 ? w / w250 : null;
+    if (utilization !== null && !known(utilization)) { errors.push('Wykorzystanie limitu przekracza zakres liczbowy.'); utilization = null; }
+    let oneWayMoment = shared.plateWork === 'one-way' && q !== null && length !== null ? q * length ** 2 / 8 : null;
+    if (oneWayMoment !== null && !known(oneWayMoment)) { errors.push('Moment pasa przekracza zakres liczbowy.'); oneWayMoment = null; }
+    let wI = h !== null ? b * h ** 2 / 6 : null;
+    if (wI !== null && !known(wI)) { errors.push('W_I przekracza zakres liczbowy.'); wI = null; }
+    let mcr = fct !== null && wI !== null ? fct * wI : null;
+    if (mcr !== null && !known(mcr)) { errors.push('M_cr przekracza zakres liczbowy.'); mcr = null; }
     const crackCheck = oneWayMoment !== null && mcr !== null ? (oneWayMoment <= mcr ? 'PASMO NIEZARYSOWANE W MODELU BELKOWYM' : 'ZARYSOWANIE W MODELU BELKOWYM') : REVIEW;
     const status = w !== null && w250 !== null && w > w250 ? SGU_EXCEED : REVIEW;
     const valid = errors.length === 0;
@@ -834,7 +851,7 @@
       limitLength, limitConfirmed, w250, utilization, difference: w !== null && w250 !== null ? w250 - w : null,
       oneWayMoment, wI, mcr, crackCheck, stageB: REVIEW,
       operations: [
-        {title:'Kombinacja quasi-stała obciążenia', formula:'p_qp = g_k + Σ(ψ₂,i q_k,i)', substitution:loadSubstitution, value:pqp, unit:'kN/m²', source:SGUSources.combination, symbols:'g_k — oddziaływanie stałe; q_k,i — zmienne oddziaływanie charakterystyczne; ψ₂,i — współczynnik quasi-stały podany przez użytkownika.', status:loadReview ? REVIEW : null},
+        {title:'Kombinacja quasi-stała obciążenia', formula:data.loadMode==='direct'?'p_qp = wartość wpisana bezpośrednio':'p_qp = g_k + Σ(ψ₂,i q_k,i)', substitution:loadSubstitution, value:pqp, unit:'kN/m²', source:SGUSources.combination, symbols:'g_k — oddziaływanie stałe; q_k,i — zmienne oddziaływanie charakterystyczne; ψ₂,i — współczynnik quasi-stały podany przez użytkownika.', status:loadReview ? REVIEW : null},
         {title:'Długość modelowa ugięcia', formula:'L_eq = l_eff,EC2 (jednokierunkowa) lub s·l_min (Chodor)', substitution:spanSubstitution, value:length, unit:'mm', source:lengthSource, symbols:'l_eff,EC2 — rozpiętość w kierunku pracy; s — współczynnik tabelaryczny Chodora; l_min — krótszy wymiar rzutu. L_eq jest wyłącznie wejściem modelu SGU.', status:REVIEW},
         {title:'Moduł sprężystości betonu', formula:'E_cm = wartość z EN 1992-1-1:2004, tab. 3.1', substitution:(known(data.ecm) ? 'ręczna korekta '+data.ecm+' MPa; uzasadnienie: '+(data.ecmReason||'brak') : 'klasa '+(shared.concrete||'brak danych')+'; f_ck='+(shared.fck??'brak danych')+' MPa; tablica: '+(ecm??'brak danych')+' MPa'), value:ecm, unit:'MPa', source:'EN 1992-1-1:2004, §3.1.3, tab. 3.1', symbols:'E_cm — średni sieczny moduł betonu; korekta użytkownika wymaga uzasadnienia.', status:ecm===null?REVIEW:null},
         {title:'Obciążenie liniowe pasa szerokości 1 m', formula:'q = p_qp · b / 1000', substitution:(pqp??'brak danych')+' × '+b+' / 1000', value:q, unit:'N/mm', source:SGUSources.combination+'; b = 1000 mm', symbols:'p_qp w kN/m²; b w mm; q w N/mm dla przyjętego pasa 1 m.', status:q===null?REVIEW:null},

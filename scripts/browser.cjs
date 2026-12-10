@@ -51,7 +51,8 @@ async function run() {
         buffer:Buffer.from(JSON.stringify({version:1,input}))});
       await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('Dane wczytane'));
       await page.getByRole('button',{name:'Oblicz',exact:true}).click();
-      await page.locator('#results h2').waitFor();
+      try { await page.locator('#results h2').waitFor(); }
+      catch { throw new Error('Calculation failed after JSON import: '+await page.locator('#message').innerText()); }
     }
     const downloaded = async id => {
       const promise=page.waitForEvent('download');
@@ -100,13 +101,13 @@ async function run() {
     assert.equal(await page.getByLabel('A · l_d dla jawnego założenia 0,2·l_d [mm]').inputValue(),'4000');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/lₛ,free,przyj = 800 mm/);
-    const ec2BeforeChodor=await page.locator('#summary').innerText();
+    const ec2BeforeChodor=(await page.locator('#summary').innerText()).split('\nSGU —')[0];
     await page.locator('#fields details').filter({hasText:'Plan płyty — Chodor'}).locator('summary').click();
     await page.getByLabel('lₓ — wymiar X dla Chodora [mm]').fill('6000');
     await page.getByLabel('lᵧ — wymiar Y dla Chodora [mm]').fill('4000');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/3512 mm/);
-    assert.equal(await page.locator('#summary').innerText(),ec2BeforeChodor,'Chodor inputs do not change EC2 results');
+    assert.equal((await page.locator('#summary').innerText()).split('\nSGU —')[0],ec2BeforeChodor,'Chodor inputs do not change SGN results');
     await page.getByLabel('Schemat płyty').selectOption('corners');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.equal(await page.locator('#plan-corner-supports circle').count(),4);
@@ -119,14 +120,39 @@ async function run() {
     assert.equal(await page.getByLabel('Schemat płyty').inputValue(),'corners','the corner option is selectable in the SVG');
     await page.getByLabel('Schemat płyty').selectOption('perimeter');
     assert.ok(await page.locator('#interactive-diagram svg').count());
+    assert.ok(await page.locator('#sgu-foreign-object').evaluate(node=>node.compareDocumentPosition(node.ownerSVGElement.querySelector('#previous-section-v6')) & Node.DOCUMENT_POSITION_FOLLOWING),
+      'collapsible SGU panel is in the SVG between Chodor plan and edge section');
+    await page.locator('#sgu-details summary').click();
+    await page.locator('#sgu-pqp').fill('8');
+    await page.locator('#sgu-phi').fill('2');
+    await page.locator('#sgu-llim').fill('4000');
+    await page.locator('#sgu-llim-reason').fill('rzeczywista rozpiętość w kierunku pracy');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#sgu-result').innerText(),/w_I = .*1,331232/);
+    assert.match(await page.locator('#sgu-result').innerText(),/w_lim,250 = 16 mm/);
+    assert.match(await page.locator('#sgu-result').innerText(),/DO SPRAWDZENIA/);
+    assert.match(await page.locator('#sgu-result').innerText(),/Etap B: DO SPRAWDZENIA/);
+    await page.locator('#sgu-load-mode').selectOption('combination');
+    await page.locator('#sgu-gk').fill('5');
+    await page.locator('#sgu-g-includes-sw').selectOption('yes');
+    await page.locator('#sgu-q1').fill('4');
+    await page.locator('#sgu-psi1').fill('0.5');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#sgu-result').innerText(),/p_qp = g_k \+ Σ\(ψ₂,i q_k,i\) = 7 kN\/m²/);
+    await page.locator('#sgu-load-mode').selectOption('direct');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    const sguIso=await page.locator('#summary tbody').innerText();
+    assert.ok(sguIso.length>0,'SGN output remains available after SGU calculation');
     await page.locator('#interactive-diagram svg').screenshot({path:path.join(out,'interactive-desktop.png')});
+    await page.locator('#sgu-panel').screenshot({path:path.join(out,'sgu-desktop.png')});
     const diagramSvg=await downloaded('diagram-svg');
-    assert.match(diagramSvg.toString(),/<svg[^>]+viewBox="0 0 1200 1732"/);
+    assert.match(diagramSvg.toString(),/<svg[^>]+viewBox="0 0 1200 2212"/);
+    assert.match(diagramSvg.toString(),/SGU — wstępna ocena ugięcia płyty/);
     const diagramPng=await downloaded('diagram-png');
     assert.equal(diagramPng.subarray(1,4).toString(),'PNG');
     assert.equal(diagramPng.readUInt32BE(16),1200);
-    assert.equal(diagramPng.readUInt32BE(20),1732);
-    await fs.writeFile(path.join(out,'interactive-desktop.png'),diagramPng);
+    assert.equal(diagramPng.readUInt32BE(20),2212);
+    await fs.writeFile(path.join(out,'interactive-export.png'),diagramPng);
     await page.locator('#stirrups-field-1').click();
     assert.match(await page.locator('#message').innerText(),/Otworzono podpisane pole/);
     await page.getByLabel('Średnica strzemion [mm]').fill('10');
@@ -136,6 +162,7 @@ async function run() {
     await page.setViewportSize({width:390,height:844});
     await page.locator('#interactive').evaluate(node=>{window.scrollTo(0,node.offsetTop);const diagram=node.querySelector('#interactive-diagram');diagram.scrollTop=0;diagram.scrollLeft=0});
     await page.screenshot({path:path.join(out,'interactive-mobile.png')});
+    await page.locator('#sgu-panel').screenshot({path:path.join(out,'sgu-mobile.png')});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     const pan=await page.locator('#interactive-diagram').evaluate(node=>{node.scrollLeft=node.scrollWidth;return node.scrollLeft});
     assert.ok(pan>0,'mobile SVG can pan horizontally without widening the page');
@@ -158,8 +185,9 @@ async function run() {
     const popup = await popupEvent;
     await popup.locator('math').first().waitFor();
     assert.match(await popup.locator('main').innerText(),/l_b,rqd/);
-    const tocOrder=()=>popup.locator('#r7 > ul > li > a').evaluateAll(anchors=>anchors.map(a=>Number(a.textContent.match(/^(\d+)/)[1])));
-    assert.deepEqual(await tocOrder(),[1,2,3,5,6,7,8]);
+    const tocOrder=()=>popup.locator('#r7 > ul > li > a').evaluateAll(anchors=>anchors.map(a=>a.textContent.trim().split(' ')[0]));
+    assert.deepEqual(await tocOrder(),['1','2','SGU','3','5','6','7','8']);
+    assert.ok(await popup.locator('#r7 a[href="#rsgu.3"]').count()>0,'SGU operations have nested clickable table-of-contents links');
     assert.ok(await popup.locator('#r7 a[href="#r2.1"]').count()>0,'common report operations are linked');
     const toc = popup.getByRole('link',{name:'3 Krawędź swobodna'});
     await toc.click();
@@ -168,6 +196,7 @@ async function run() {
     assert.match(exportedHtml,/<math/);
     assert.match(exportedHtml,/Schemat wywołań v8/);
     assert.ok(exportedHtml.includes('https://usingeurocodes.com/'));
+    assert.match(exportedHtml,/SGU — wstępna ocena ugięcia płyty/);
     assert.match(exportedHtml,/href="https:\/\/www\.romatrestrutture\.eu/);
     const tocHtml=exportedHtml.slice(exportedHtml.indexOf('<section id="r7"'),exportedHtml.indexOf('<section id="r8"'));
     assert.deepEqual([...tocHtml.matchAll(/<li><a href="#r([1-8])">/g)].map(match=>Number(match[1])),[1,2,3,5,6,7,8]);
@@ -180,6 +209,8 @@ async function run() {
     assert.equal(png.readUInt32BE(16),1080);
     assert.ok(png.readUInt32BE(20)>2000);
     const json=JSON.parse(await downloaded('save'));
+    assert.equal(json.input.sgu.pqp,8);
+    assert.equal(json.input.sgu.phi,2);
     assert.equal(json.input.Mspan,32.55);
     assert.equal(json.input.FsupportBottom,100);
     assert.equal(json.input.T,null);
@@ -187,7 +218,7 @@ async function run() {
     await importData({...json.input,edges:['support']});
     assert.match(await page.locator('#summary').innerText(),/120/);
     assert.match(await popup.locator('main').innerText(),/4 Podpora skrajna/);
-    assert.deepEqual(await tocOrder(),[1,2,4,5,6,7,8]);
+    assert.deepEqual(await tocOrder(),['1','2','SGU','4','5','6','7','8']);
     const supportLayout=await page.locator('#drawing svg').evaluate(svg=>{
       const foot=svg.querySelector('[data-label="section-footnote-support"]').getBBox();
       const heading=svg.querySelector('[data-label="plan-title-support-top"]').getBBox();
@@ -237,8 +268,9 @@ async function run() {
     const extracted=await fs.mkdtemp(path.join(os.tmpdir(),'ec2-offline-'));
     let offlineServer;
     try {
-      execFileSync('unzip',['-q',path.resolve('release/ec2-concrete-calculator-v0.2.0-beta.zip'),'-d',extracted]);
-      const bundle=path.join(extracted,'EC2-Concrete-Calculator-v0.2.0-beta');
+      const version=(await fs.readFile('VERSION','utf8')).trim();
+      execFileSync('unzip',['-q',path.resolve('release/ec2-concrete-calculator-v'+version+'.zip'),'-d',extracted]);
+      const bundle=path.join(extracted,'EC2-Concrete-Calculator-v'+version);
       offlineServer=http.createServer(async(req,res)=>{
         const target=path.resolve(bundle,'.'+decodeURIComponent(req.url.split('?')[0]));
         if(!target.startsWith(bundle+path.sep)){res.writeHead(403).end();return;}
