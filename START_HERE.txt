@@ -1,8 +1,9 @@
 EC2 Concrete Calculator v0.3.1-beta
 ====================================
 
-Build source: accepted revision 649d8d687f8c0a485bf5a3522f93b15fe13f63fd.
-This beta refresh changes version metadata and packaging only; calculation formulas and application behavior are unchanged.
+Calculation baseline: accepted revision 649d8d687f8c0a485bf5a3522f93b15fe13f63fd.
+Candidate source: ff5686870a9116844cda2aacf267b1aee6b489a1 (SVG partial-geometry regression repair and browser coverage).
+The repair changes schematic rendering only; calculation formulas and numeric inputs are unchanged.
 Online practical-check preview: https://nksnssns-sudo.github.io/EC2-Concrete-Calculator/v0.3.1-beta/
 
 This is an offline evaluation build. It is not a certified tool or a complete
