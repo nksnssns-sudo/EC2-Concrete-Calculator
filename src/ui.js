@@ -150,20 +150,20 @@
   planHint.textContent='lₓ i lᵧ: wymiary planu między liniami podpór (dla układu narożnego — między skrajnymi punktami podpór) w osiach X/Y. Są niezależne od l_n i l_eff EC2.';
   planGroup.append(planHint);
   const geometryInputs=group('Geometria i zbrojenie istniejące',[
-    ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
-      ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
-      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · ręczny przyjęty zasięg od lica podpory [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta l_s,free [mm] (l_s,free,przyj = 0,2·l_d + korekta)']]),
-    select('bearing2Mode','Źródło t₂',[['manual','Ręcznie'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
+    ...nums([['h','Grubość płyty h [mm]'],['b','Szerokość obliczeniowa płyty b [mm]'],['cover','Otulina nominalna płyty c_nom [mm]'],
+      ['ringWidth','Szerokość wieńca ringWidth [mm]'],['ringHeight','Wysokość wieńca ringHeight [mm]'],['wall','Szerokość ściany wall [mm]'],['wallOffset','Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]'],['stirrupDiameter','Średnica strzemion stirrupDiameter [mm]'],
+      ['bearing1','Szerokość pierwszego oparcia t₁ (ściana/wieniec) [mm]'],['bearing2','Szerokość drugiego oparcia t₂ (ściana/wieniec) [mm]'],['otherSupport','Legacy: szerokość drugiego oparcia dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle między podporami l_n [mm]'],['lGeom','Odległość geometryczna między wieńcem a prawą ścianą l_geom [mm]'],['leff','Ręczna rozpiętość efektywna między podporami l_eff [mm]'],['extension','Ręczny zasięg zakotwienia B od lica podpory [mm]'],['freeLd','Długość obliczeniowa przy krawędzi swobodnej l_d [mm]'],['freeExtension','Korekta długości zakotwienia przy krawędzi swobodnej l_s,free [mm]']]),
+    select('bearing2Mode','Sposób wyznaczenia szerokości drugiego oparcia t₂',[['manual','Wartość ręczna'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
     check('secondSupportConfirmed','Potwierdzam, że nakładanie ściany i wieńca jest rzeczywistym drugim oparciem B w tym kierunku'),
-    select('leffMode','Źródło l_eff',[['auto','Automatycznie wg EC2'],['manual','Ręcznie']]),
-    select('extensionMode','Źródło przyjętego zasięgu B',[['proposal','Propozycja z l_s,req (wymaga potwierdzenia)'],['manual','Ręczny wymiar przyjęty']]),
+    select('leffMode','Sposób wyznaczenia rozpiętości efektywnej l_eff',[['auto','Automatycznie wg EC2'],['manual','Wartość ręczna']]),
+    select('extensionMode','Sposób wyznaczenia przyjętego zasięgu zakotwienia B',[['proposal','Propozycja z l_s,req (wymaga potwierdzenia)'],['manual','Wartość ręczna']]),
     ...['top','bottom'].flatMap(key => {
       const side = key === 'top' ? 'Góra' : 'Dół';
-      return [select(key+'.axisMode',side+' · źródło osi',[['auto','Automatycznie z otuliny i średnicy'],['manual','Ręczna rzeczywista oś']]),
-        ...nums([[key+'.phi',side+' · średnica [mm]'],[key+'.spacing',side+' · rozstaw [mm]'],[key+'.axis',side+' · ręczna oś od najbliższego lica [mm]']]),
-        check(key+'.present',side+' · pręty dochodzą do przekroju zakotwienia')];
+      return [select(key+'.axisMode',side+' warstwa zbrojenia · sposób wyznaczenia osi',[['auto','Automatycznie z otuliny i średnicy'],['manual','Ręczna rzeczywista oś']]),
+        ...nums([[key+'.phi',side+' warstwa zbrojenia · średnica pręta [mm]'],[key+'.spacing',side+' warstwa zbrojenia · rozstaw prętów [mm]'],[key+'.axis',side+' warstwa zbrojenia · ręczna oś od najbliższego lica [mm]']]),
+        check(key+'.present',side+' warstwa zbrojenia · pręty dochodzą do przekroju zakotwienia')];
     }),
-    string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice [mm], rozdziel spacjami','list']
+    string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice strzemion [mm], rozdziel spacjami','list']
   ],true,$('fields'),true);
   function addAutoDisplay(key,label) {
     const source=controls.find(item=>item.key===key);
@@ -176,11 +176,11 @@
     source.control.closest('label').after(row);
     autoDisplays.set(key,{row,value});
   }
-  addAutoDisplay('bearing2','t₂ wyznaczone automatycznie [mm]');
-  addAutoDisplay('leff','Rozpiętość efektywna automatyczna l_eff [mm]');
-  addAutoDisplay('extension','B · l_s,przyj automatyczne (0,2·l_eff) [mm]');
-  addAutoDisplay('top.axis','Góra · automatyczna oś od najbliższego lica [mm]');
-  addAutoDisplay('bottom.axis','Dół · automatyczna oś od najbliższego lica [mm]');
+  addAutoDisplay('bearing2','Szerokość drugiego oparcia t₂ wyznaczona automatycznie [mm]');
+  addAutoDisplay('leff','Rozpiętość efektywna między podporami l_eff wyznaczona automatycznie [mm]');
+  addAutoDisplay('extension','Zasięg zakotwienia B wyznaczony automatycznie (0,2·l_eff) [mm]');
+  addAutoDisplay('top.axis','Górna warstwa zbrojenia · automatyczna oś od najbliższego lica [mm]');
+  addAutoDisplay('bottom.axis','Dolna warstwa zbrojenia · automatyczna oś od najbliższego lica [mm]');
   const autoFieldLegend=document.createElement('p');
   autoFieldLegend.className='auto-field-legend';
   autoFieldLegend.textContent='Zielone pola pokazują wartości wyznaczane automatycznie lub stałe programu; brak danych wymaga uzupełnienia wejść.';
