@@ -1,5 +1,14 @@
 # Formuły i źródła — EN 1992-1-1:2004
 
+## SGU — wstępna, sprężysta ocena ugięcia (zakres ograniczony)
+
+- Kombinacja quasi-stała: `p_qp = g_k + Σ ψ₂,i q_k,i` wg EN 1990:2002+A1:2005, §6.5.3 (6.16b). Każde `ψ₂,i` wpisuje użytkownik, bez domyślnej kategorii. Jeśli `g_k` nie obejmuje ciężaru własnego, wymaga się osobnego jawnego `g_sw`; wpisanie go równocześnie jako ujętego w `g_k` jest błędem. Alternatywą jest jawne `p_qp` bez rozkładania kombinacji.
+- Jednokierunkowa płyta swobodnie podparta na dwóch krawędziach: `L_eq = l_eff` z rzeczywistej geometrii EC2 wg §5.3.2.2 i tylko w kierunku pracy. Płyta prostokątna podparta na obwodzie: `L_eq = s·l_min`, tab. 1 Chodora. Podparcie punktowe w narożach: tab. 2 Chodora. Dla 6000×4000 mm: `s=0,878`, `L_eq=3512 mm` (obwód); `s=1,503`, `L_eq=6012 mm` (naroża). Wartości tabel i interpolację liniową opisuje Chodor, „Płyty żelbetowe”, §1.3, wzory (2)–(5). Jest to globalna równoważność sprężystego ugięcia przy obciążeniu równomiernym, nie rozpiętość SGN/EC2 ani dowód dokładności po zarysowaniu. Inne warunki podparcia, otwory i nieregularne płyty pozostają poza zakresem.
+- Tylko dla etapu A przyjmuje się pas `b=1000 mm`, `q=p_qp·b/1000` w N/mm, `I_g=b·h³/12` w mm⁴ oraz `E_c,eff=E_cm/(1+φ(t,t₀))` wg EN 1992-1-1:2004, §7.4.3 (7.20). `E_cm` bez korekty pochodzi z klasy betonu, §3.1.3, tab. 3.1; korekta ręczna wymaga uzasadnienia. `w_I=5qL_eq⁴/(384 E_c,eff I_g)` jest ugięciem pasa swobodnie podpartego o przekroju brutto bez zarysowania i skurczu. Przykład `h=240 mm`, `E_cm=31000 MPa`, `φ=2`, `p_qp=8 kN/m²`: `I_g=1,152·10⁹ mm⁴`, `q=8 N/mm`, `E_c,eff=10333,333 MPa`; `w_I=1,331232 mm` dla 3512 mm, `11,431724 mm` dla 6012 mm oraz `2,240143 mm` dla jednego kierunku o długości 4000 mm.
+- Informacyjna kontrola początku zarysowania używa `M_cr=f_ct,eff·W_I`, `W_I=b·h²/6` dla przekroju prostokątnego brutto. `f_ct,eff` wymaga jawnego wejścia. `M=qL_eq²/8` porównuje się z `M_cr` wyłącznie w jednokierunkowym modelu pasa swobodnie podpartego; dla płyty dwukierunkowej/narożnej nie wyznacza się z niego rzeczywistego momentu ani braku rys.
+- Ugięcie całkowite porównuje się orientacyjnie z `w_lim=L_lim/250` wg §7.4.1. Dla obwodu `L_lim=min(lx,ly)` i dla naroży `L_lim=max(lx,ly)` to jedynie propozycje jawnie potwierdzane przez projektanta; ręczna zmiana wymaga uzasadnienia. Limit `L_lim/500` dotyczy zwykle przyrostu po wykonaniu elementów wrażliwych, nie ugięcia całkowitego; bez zweryfikowanej historii obciążenia i czasu nie jest obliczany.
+- Etap B (przekrój zarysowany, rzeczywiste zbrojenie w obu kierunkach, krzywizny, skurcz, całkowanie ugięcia) oraz smukłość §7.4.2 nie są w tej wersji obliczane. Status pozostaje `DO SPRAWDZENIA`, nawet gdy `w_I < L_lim/250`. Przekroczenie limitu w etapie A jest widocznym ostrzeżeniem, nie pełnym rozstrzygnięciem SGU. SGU nie zmienia `h`, `l_eff`, momentów/sił, zbrojenia ani zakotwienia modułu SGN.
+
 Wewnętrzne jednostki N, mm, MPa; dla pasa 1 m pole w mm²/m, siła N/m, moment N·mm/m. Jeżeli b≠1000 mm, przeliczyć wszystkie wielkości na tę samą szerokość albo ograniczyć pierwszą wersję do pasa 1 m. Nie mieszać kN z N ani kNm z Nmm.
 
 - Aφ=πφ²/4, n=1000/s, As=n*Aφ. n jest gęstością prętów, nie całkowitą liczbą na skończonym odcinku.
@@ -20,4 +29,5 @@ Wewnętrzne jednostki N, mm, MPa; dla pasa 1 m pole w mm²/m, siła N/m, moment 
 - https://www.romatrestrutture.eu/wp-content/uploads/2018/02/EN1992-1-1_2004.pdf
 - https://usingeurocodes.com/en/eurocode-2-1-1/Detailing/basic-anchorage-length
 - https://chodor-projekt.net/encyclopedia/plyty-zelbetowe/ (rys.5, interpretacja projektowa, nie wymóg normowy)
+- https://eurocodes.jrc.ec.europa.eu/showpage.php?id=133 (informacje Komisji Europejskiej o Eurokodach; sprawdzić właściwe wydanie i załącznik krajowy)
 - EXAMPLE.svg (wcześniejszy przykład edukacyjny, nie wzorzec nieomylny).

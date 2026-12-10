@@ -1,4 +1,4 @@
-EC2 Concrete Calculator v0.2.0-beta
+EC2 Concrete Calculator v0.3.0-beta
 ====================================
 
 This is an offline evaluation build. It is not a certified tool or a complete
@@ -23,9 +23,13 @@ Evaluation scope
 ----------------
 Two slab-edge cases are represented: an unsupported ring beam and a supported
 edge on a wall. The calculation uses EN 1992-1-1:2004 equations with material
-and national-annex values supplied by the user. It does not validate national
-annex compliance or replace checks for serviceability, shear, torsion, global
-stability, robustness, exposure, or the complete reinforcement detail.
+and national-annex values supplied by the user. The SGU panel gives a separate
+preliminary uncracked elastic strip estimate. It is not a full deflection check:
+cracked-section stiffness, shrinkage, load history, post-installation deflection,
+and slenderness remain DO SPRAWDZENIA. Chodor equivalent spans for two-way slabs
+are global estimates only. It does not validate national-annex compliance or
+replace checks for shear, torsion, global stability, robustness, exposure, or
+the complete reinforcement detail.
 
 Check every conditional assumption and all DO SPRAWDZENIA/NIE SPEŁNIA statuses.
 Geometry sketches are based on entered paths; a sketch does not confirm bar

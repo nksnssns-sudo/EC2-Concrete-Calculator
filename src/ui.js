@@ -126,6 +126,27 @@
       else control.value = Array.isArray(value) ? value.join(' ') : value ?? '';
     }
     previousDirection=input.direction ?? defaults.direction;
+    const s = input.sgu || {};
+    const set = (id,value) => { const node=$(id); if(node) node.value=value ?? ''; };
+    set('sgu-load-mode',s.loadMode ?? 'direct'); set('sgu-pqp',s.pqp); set('sgu-gk',s.gk);
+    set('sgu-g-includes-sw',s.gkIncludesSelfWeight === true ? 'yes' : s.gkIncludesSelfWeight === false ? 'no' : '');
+    set('sgu-gsw',s.gsw); set('sgu-phi',s.phi); set('sgu-ecm',s.ecm); set('sgu-ecm-reason',s.ecmReason);
+    set('sgu-fct',s.fctEff); set('sgu-llim',s.limitLength); set('sgu-llim-reason',s.limitReason);
+    const limitConfirm=$('sgu-llim-confirm'); if(limitConfirm) limitConfirm.checked=s.limitConfirmed===true;
+    for(let i=0;i<3;i++){set('sgu-q'+(i+1),s.actions?.[i]?.qk);set('sgu-psi'+(i+1),s.actions?.[i]?.psi2);}
+  }
+  const optionalNumber = id => { const value=$(id)?.value?.trim(); return value ? Number(value) : null; };
+  function readSgu() {
+    const includes=$('sgu-g-includes-sw')?.value;
+    const actions=[];
+    for(let i=1;i<=3;i++) {
+      const qk=optionalNumber('sgu-q'+i), psi2=optionalNumber('sgu-psi'+i);
+      if(qk!==null||psi2!==null) actions.push({qk,psi2});
+    }
+    return {loadMode:$('sgu-load-mode')?.value||'direct',pqp:optionalNumber('sgu-pqp'),gk:optionalNumber('sgu-gk'),
+      gkIncludesSelfWeight:includes==='yes'?true:includes==='no'?false:null,gsw:optionalNumber('sgu-gsw'),actions,
+      phi:optionalNumber('sgu-phi'),ecm:optionalNumber('sgu-ecm'),ecmReason:$('sgu-ecm-reason')?.value||'',
+      fctEff:optionalNumber('sgu-fct'),limitLength:optionalNumber('sgu-llim'),limitReason:$('sgu-llim-reason')?.value||'',limitConfirmed:$('sgu-llim-confirm')?.checked===true};
   }
   function read() {
     const data = structuredClone(defaults);
@@ -141,10 +162,25 @@
         (type === 'number' || key === 'eta1' || key === 'kM') ? raw === '' ? null : Number(raw) : raw;
       put(data,key,value);
     }
+    data.sgu=readSgu();
     return data;
   }
 
   function valueText(value) { return value === null || value === undefined || value === '' ? 'brak danych' : String(value).replace('.', ','); }
+  function renderSgu(sgu) {
+    const node=$('sgu-result'); if(!node||!sgu)return;
+    node.style.whiteSpace='pre-wrap'; node.style.overflowWrap='anywhere'; node.style.fontSize='12px'; node.style.lineHeight='1.35';
+    const lines=[sgu.scope+' · '+sgu.status,
+      'L_eq = '+valueText(sgu.length)+' mm ('+sgu.lengthSource+'). '+sgu.loadFormula+'.',
+      'I_g = b·h³/12 = 1000·'+valueText(sgu.h)+'³/12 = '+valueText(sgu.ig)+' mm⁴; q = p_qp·b/1000 = '+valueText(sgu.q)+' N/mm.',
+      'E_c,eff = E_cm/(1+φ) = '+valueText(sgu.ecm)+'/(1+'+valueText(sgu.phi)+') = '+valueText(sgu.eeff)+' MPa.',
+      'w_I = 5qL_eq⁴/(384 E_c,eff I_g) = '+valueText(sgu.w)+' mm. L_lim = '+valueText(sgu.limitLength)+' mm; w_lim,250 = '+valueText(sgu.w250)+' mm; wykorzystanie = '+valueText(sgu.utilization)+'; różnica = '+valueText(sgu.difference)+' mm.',
+      'M_cr = f_ct,eff·W_I = '+valueText(sgu.fctEff)+' × '+valueText(sgu.wI)+' = '+valueText(sgu.mcr===null?null:sgu.mcr/1e6)+' kN·m/m; M_pas = '+valueText(sgu.oneWayMoment===null?null:sgu.oneWayMoment/1e6)+' kN·m/m. '+sgu.crackCheck+'.',
+      'Etap B: '+sgu.stageB+'. L/500 po montażu: wymaga historii i przyrostu po instalacji; nie wyznaczono.'];
+    if(sgu.errors?.length) lines.push('Błędy danych SGU: '+sgu.errors.join(' '));
+    lines.push(...sgu.notes);
+    node.textContent=lines.join('\n');
+  }
   function renderInteractive(input = read(), calculated = null) {
     const host = $('interactive-diagram');
     if (!host) return;
@@ -387,7 +423,23 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const exportText = (name,type,text) => download(name,new Blob([text],{type}));
-  const interactiveSvg = () => new XMLSerializer().serializeToString($('interactive-diagram').querySelector('svg'));
+  const interactiveSvg = (staticImage = false) => {
+    const source=$('interactive-diagram').querySelector('svg');
+    const clone=source.cloneNode(true);
+    if(staticImage) {
+      const foreign=clone.querySelector('#sgu-foreign-object');
+      if(foreign) {
+        const group=document.createElementNS('http://www.w3.org/2000/svg','g');
+        const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');
+        rect.setAttribute('x','24');rect.setAttribute('y','645');rect.setAttribute('width','1152');rect.setAttribute('height','470');rect.setAttribute('rx','12');rect.setAttribute('fill','#fff');rect.setAttribute('stroke','#b8cbdc');group.append(rect);
+        const title=document.createElementNS('http://www.w3.org/2000/svg','text');title.setAttribute('x','44');title.setAttribute('y','675');title.setAttribute('font-size','23');title.setAttribute('font-weight','700');title.setAttribute('fill','#163a4a');title.textContent='SGU — wstępna ocena ugięcia płyty';group.append(title);
+        const lines=($('sgu-result')?.textContent||'Oblicz, aby wyświetlić wynik wstępny i podstawienia.').split('\n').slice(0,19);
+        lines.forEach((line,index)=>{const text=document.createElementNS('http://www.w3.org/2000/svg','text');text.setAttribute('x','44');text.setAttribute('y',String(699+index*20));text.setAttribute('font-size','13');text.setAttribute('fill',index===0?'#1659ae':'#16313d');text.textContent=line.slice(0,170);group.append(text);});
+        foreign.replaceWith(group);
+      }
+    }
+    return new XMLSerializer().serializeToString(clone);
+  };
   const setDiagramExports = enabled => ['diagram-svg','diagram-png'].forEach(id => { $(id).disabled=!enabled; });
   const syncInteractive = () => {
     const input=read(), preview=calculate(input);
@@ -399,10 +451,10 @@
   $('diagram-png').onclick = async () => {
     let url;
     try {
-      url=URL.createObjectURL(new Blob([interactiveSvg()],{type:'image/svg+xml;charset=utf-8'}));
+      url=URL.createObjectURL(new Blob([interactiveSvg(true)],{type:'image/svg+xml;charset=utf-8'}));
       const image=new Image(); image.src=url; await image.decode();
       const svg=$('interactive-diagram').querySelector('svg');
-      const width=Number(svg.getAttribute('width'))||1200, height=Number(svg.getAttribute('height'))||1732;
+      const width=Number(svg.getAttribute('width'))||1200, height=Number(svg.getAttribute('height'))||2212;
       const canvas=document.createElement('canvas'); canvas.width=width; canvas.height=height;
       canvas.getContext('2d').drawImage(image,0,0,width,height);
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
@@ -436,6 +488,7 @@
   function invalidate() {
     result = null;
     $('results').hidden = true;
+    const sguResult=$('sgu-result'); if(sguResult) sguResult.textContent='Dane zmienione. Oblicz ponownie, aby wyświetlić wynik wstępny.';
     $('message').textContent = 'Dane zmienione. Oblicz ponownie.';
     syncInteractive();
     refreshReport();
@@ -463,19 +516,24 @@
   $('interactive-diagram').addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') { const callout=event.target.closest('[data-fields]'); if(callout){event.preventDefault();editCallout(callout);} }
   });
+  $('interactive-diagram').addEventListener('input',event=>{if(event.target.closest('#sgu-panel'))invalidate();});
+  $('interactive-diagram').addEventListener('change',event=>{if(event.target.closest('#sgu-panel'))invalidate();});
   $('input').addEventListener('submit',event => {
     event.preventDefault();
-    result = calculate(read());
+    const input=read();
+    result = calculate(input);
     if (result.errors) {
       $('message').textContent = result.errors.join('\n');
       result = null;
       $('results').hidden = true;
     } else {
+      result.sgu=EC2.calculateSgu(result.input,input.sgu);
       $('message').textContent = 'Obliczenia zaktualizowane.';
       $('summary').innerHTML = EC2Report.summary(result);
       $('drawing').innerHTML = EC2Drawing.svg(result);
       renderInteractive(read(), result);
       setDiagramExports(true);
+      renderSgu(result.sgu);
       $('results').hidden = false;
     }
     refreshReport();
@@ -543,6 +601,11 @@
       inputLines.forEach(line => wrap(line.trim()));
       wrap('Podstawa normowa i założenia');
       addEntries(current.common);
+      if(current.sgu) {
+        wrap('SGU — wstępna ocena ugięcia · '+current.sgu.status);
+        addEntries(current.sgu.operations);
+        current.sgu.notes.forEach(wrap);
+      }
       for (const edge of current.edges) {
         wrap(EC2Drawing.title(edge)+' · '+edge.status);
         for (const layer of edge.layers) {

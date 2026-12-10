@@ -7,6 +7,7 @@
     ['4','Podpora skrajna'], ['5','Zestawienie wyników'], ['6','Wnioski'], ['7','Spis treści'], ['8','Źródła']
   ];
   const sources = [
+    ['EN 1990:2002+A1:2005', 'https://eurocodes.jrc.ec.europa.eu/showpage.php?id=133'],
     ['EN 1992-1-1:2004', 'https://www.romatrestrutture.eu/wp-content/uploads/2018/02/EN1992-1-1_2004.pdf'],
     ['Objaśnienie EC2 · długość podstawowa zakotwienia (źródło wtórne)', 'https://usingeurocodes.com/en/eurocode-2-1-1/Detailing/basic-anchorage-length'],
     ['Chodor-Projekt · Płyty żelbetowe, rys. 5', 'https://chodor-projekt.net/encyclopedia/plyty-zelbetowe/']
@@ -39,7 +40,7 @@
       (result.input.mode === 'resistance' ? 'M_ref' : 'M_Ed,max') + ' <strong>' + n(result.Mref === null ? null : result.Mref / 1e6) +
       ' kN·m/m</strong></p><div class="table-scroll"><table><thead><tr><th>Węzeł / warstwa</th><th>A_s ułożone / wymagane [mm²/m]</th>' +
       '<th>Pręt dodatkowy / krok [mm]</th><th>Rozstaw wynikowy [mm]</th><th>l_bd [mm]</th><th>Status warstwy</th></tr></thead><tbody>' +
-      rows + '</tbody></table></div>' + result.edges.map(edge => '<p><strong>' +
+      rows + '</tbody></table></div>' + (result.sgu ? '<section><h3>SGU — wstępna ocena ugięcia</h3><p><strong>'+esc(result.sgu.scope)+' · '+esc(result.sgu.status)+'</strong></p><p>w_I = '+n(result.sgu.w)+' mm; w_lim,250 = '+n(result.sgu.w250)+' mm; L_eq = '+n(result.sgu.length)+' mm. Etap B: '+esc(result.sgu.stageB)+'.</p></section>' : '') + result.edges.map(edge => '<p><strong>' +
         title(edge) + ' · ' + edge.status + '</strong></p>').join('');
   }
 
@@ -68,6 +69,7 @@
     const tocItems = [
       '<li><a href="#r1">1 Dane wejściowe</a></li>',
       '<li><a href="#r2">2 Podstawa normowa i założenia</a>'+tocLinks(result.common,'2')+'</li>',
+      ...(result.sgu ? ['<li><a href="#rsgu">SGU — wstępna ocena ugięcia</a><ul>'+tocLinks(result.sgu.operations,'sgu')+'</ul></li>'] : []),
       ...[...result.edges].sort((a,b)=>a.id.localeCompare(b.id)).map(tocEdge),
       '<li><a href="#r5">5 Zestawienie wyników</a></li>',
       '<li><a href="#r6">6 Wnioski</a></li>',
@@ -81,6 +83,7 @@
         esc(JSON.stringify(p,null,2)) + '</pre></details>') +
       section('2','<p>EN 1992-1-1:2004 · załącznik krajowy: '+esc(p.annex || 'nieokreślony')+
         '. Parametry liczbowe wpisuje użytkownik i sprawdza ich zgodność z załącznikiem.</p>' + operations(result.common,'2')) +
+      (result.sgu ? '<section id="rsgu"><h2>SGU — wstępna ocena ugięcia płyty · '+esc(result.sgu.status)+'</h2>'+operations(result.sgu.operations,'sgu')+'<ul>'+result.sgu.notes.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul></section>' : '') +
       edgeSections + section('5',summary(result) + svg(result)) +
       section('6','<p><strong>Wynik całościowy: '+esc(result.status)+'</strong></p>'+result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
         '<p>Wyniki odnoszą się do wskazanych lokalnych modeli. Przed zastosowaniem sprawdź obciążenia, SGU, ścinanie, skręcanie i detal na podstawie projektu.</p>') +

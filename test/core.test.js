@@ -1,13 +1,102 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { calculate, defaults, area, density, steelArea, PASS, FAIL, REVIEW } = require('../src/core');
+const { calculate, calculateSgu, ecmFromClass, defaults, area, density, steelArea, PASS, FAIL, REVIEW } = require('../src/core');
 const fixture = require('../TEST_CASES.json');
 
 function close(actual, expected) {
   assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= Math.max(1, Math.abs(expected)) * 1e-8,
     `expected ${expected}, got ${actual}`);
 }
+
+test('SGU elastic strip examples use Chodor equivalent span and required units', () => {
+  const shared={...structuredClone(defaults),plateWork:'perimeter',lx:6000,ly:4000,h:240};
+  const data={loadMode:'direct',pqp:8,ecm:31000,ecmReason:'uzgodniono z klasą C25/30',phi:2,fctEff:2.6,limitConfirmed:true};
+  const perimeter=calculateSgu(shared,data);
+  close(perimeter.length,3512); close(perimeter.ig,1.152e9); close(perimeter.q,8);
+  close(perimeter.eeff,31000/3); assert.equal(Number(perimeter.w.toFixed(6)),1.331232);
+  close(perimeter.w250,16);
+  const corners=calculateSgu({...shared,plateWork:'corners'}, {...data,limitLength:6000,limitReason:'rzeczywista rozpiętość'});
+  close(corners.length,6012); assert.equal(Number(corners.w.toFixed(6)),11.431724); close(corners.w250,24);
+  const oneWay=calculateSgu({...shared,plateWork:'one-way',leffMode:'manual',leff:4000},{...data,limitLength:4000,limitReason:'rzeczywista rozpiętość'});
+  close(oneWay.length,4000); assert.equal(Number(oneWay.w.toFixed(6)),2.240143);
+  close(oneWay.mcr,24.96e6); close(oneWay.oneWayMoment,16e6);
+  assert.match(oneWay.crackCheck,/PASMO NIEZARYSOWANE/);
+  const crackedStrip=calculateSgu({...shared,plateWork:'one-way',leffMode:'manual',leff:4000},{...data,pqp:20,limitLength:4000,limitReason:'rzeczywista rozpiętość'});
+  assert.match(crackedStrip.crackCheck,/ZARYSOWANIE W MODELU BELKOWYM/);
+  const twoWayCrack=calculateSgu(shared,data);
+  assert.equal(twoWayCrack.oneWayMoment,null);
+  assert.equal(twoWayCrack.crackCheck,REVIEW,'do not use a strip moment as the actual two-way slab moment');
+  assert.equal(perimeter.status,REVIEW,'preliminary elastic estimate never declares structural PASS');
+  assert.match(perimeter.notes.join(' '),/Etap B.*DO SPRAWDZENIA/);
+});
+
+test('SGU quasi-permanent load requires explicit self-weight handling and never double counts', () => {
+  const shared={...structuredClone(defaults),plateWork:'one-way',leffMode:'manual',leff:4000,h:240};
+  const base={loadMode:'combination',gk:5,gkIncludesSelfWeight:true,actions:[{qk:4,psi2:.5}],ecm:31000,phi:0};
+  close(calculateSgu(shared,base).pqp,7);
+  const missing=calculateSgu(shared,{...base,gkIncludesSelfWeight:null});
+  assert.equal(missing.pqp,null); assert.equal(missing.loadReview,true);
+  const double=calculateSgu(shared,{...base,gsw:6});
+  assert.ok(double.errors.some(error=>error.includes('podwójnego')));
+  assert.equal(double.pqp,null,'invalid double-counted load does not feed deflection');
+  const absentSw=calculateSgu(shared,{...base,gkIncludesSelfWeight:false,gsw:null});
+  assert.equal(absentSw.pqp,null); assert.equal(absentSw.loadReview,true);
+  const invalidPsi=calculateSgu(shared,{...base,actions:[{qk:4,psi2:1.2}]});
+  assert.ok(invalidPsi.errors.some(error=>error.includes('ψ₂')));
+  assert.equal(invalidPsi.pqp,null,'an invalid combination factor does not feed deflection');
+  assert.doesNotThrow(()=>calculateSgu(shared,{...base,actions:[null]}),'malformed imported action is reviewed instead of crashing');
+});
+
+test('SGU rejects invalid creep, stiffness, and span inputs and zero load gives zero elastic estimate', () => {
+  const shared={...structuredClone(defaults),plateWork:'one-way',leffMode:'manual',leff:4000,h:240};
+  const zero=calculateSgu(shared,{loadMode:'direct',pqp:0,ecm:31000,ecmReason:'uzgodniono z klasą betonu',phi:0});
+  assert.equal(zero.w,0);
+  const invalid=calculateSgu({...shared,leff:-1},{loadMode:'direct',pqp:-2,ecm:0,phi:-1});
+  assert.ok(invalid.errors.length>=4);
+  assert.equal(invalid.w,null);
+  const hugeLoad=calculateSgu(shared,{loadMode:'direct',pqp:Number.MAX_VALUE,ecm:31000,ecmReason:'test',phi:0});
+  assert.equal(hugeLoad.q,null); assert.equal(hugeLoad.w,null);
+  assert.ok(hugeLoad.errors.some(error=>error.includes('zakres liczbowy')));
+  const hugeSpan=calculateSgu({...shared,leff:1e100},{loadMode:'direct',pqp:8,ecm:31000,ecmReason:'test',phi:0});
+  assert.equal(hugeSpan.w,null); assert.ok(hugeSpan.errors.some(error=>error.includes('w_I')));
+});
+
+test('SGU class modulus follows EC2 table and remains isolated from every SGN result', () => {
+  assert.equal(ecmFromClass(25),31000);
+  assert.equal(ecmFromClass(33),null);
+  const common={...structuredClone(defaults),edges:['support'],leffMode:'manual',leff:4000,Mspan:32.55,Msupport:0,V:32.55,N:0};
+  const baseline=calculate(common);
+  const changed=calculate({...common,sgu:{loadMode:'direct',pqp:100,phi:10,ecm:50000,ecmReason:'test',limitLength:1000,limitReason:'test',fctEff:4}});
+  assert.equal(changed.span.result,baseline.span.result);
+  assert.deepEqual(changed.common,baseline.common);
+  assert.deepEqual(changed.edges,baseline.edges);
+  assert.equal(changed.status,baseline.status);
+  const sharedSnapshot=structuredClone(baseline.input);
+  calculateSgu(baseline.input,{loadMode:'direct',pqp:8,ecm:31000,ecmReason:'test',phi:2});
+  assert.deepEqual(baseline.input,sharedSnapshot,'SGU does not mutate normalized shared/SGN inputs');
+  const geometry={...common,plateWork:'one-way',leffMode:'manual',leff:4000,h:240};
+  const base={loadMode:'direct',pqp:8,ecm:31000,ecmReason:'test',phi:0,limitLength:4000,limitReason:'test'};
+  assert.ok(calculateSgu(geometry,{...base,phi:2}).w>calculateSgu(geometry,base).w,'creep increases elastic estimate');
+  assert.ok(calculateSgu({...geometry,h:200},base).w>calculateSgu(geometry,base).w,'smaller depth increases elastic estimate');
+});
+
+test('SGU limit proposals require confirmation, corrections need reasons, and exceedance stays visible', () => {
+  const shared={...structuredClone(defaults),plateWork:'perimeter',lx:6000,ly:4000,h:240};
+  const estimated=calculateSgu(shared,{loadMode:'direct',pqp:400,phi:0});
+  assert.equal(estimated.limitLength,4000); assert.equal(estimated.limitConfirmed,false);
+  assert.equal(estimated.status,'PRZEKRACZA LIMIT');
+  assert.equal(estimated.operations.at(-1).status,'PRZEKRACZA LIMIT');
+  const unsupportedOverride=calculateSgu(shared,{loadMode:'direct',pqp:8,phi:0,limitLength:5000,ecm:32000});
+  assert.ok(unsupportedOverride.errors.some(error=>error.includes('L_lim')));
+  assert.ok(unsupportedOverride.errors.some(error=>error.includes('E_cm')));
+  assert.equal(unsupportedOverride.limitConfirmed,false);
+  assert.equal(unsupportedOverride.limitLength,null,'an unsubstantiated manual limit is not silently replaced by the suggested value');
+  assert.equal(unsupportedOverride.ecm,null,'an unsubstantiated manual Ecm is not used in the estimate');
+  const supportedOverride=calculateSgu(shared,{loadMode:'direct',pqp:8,phi:0,limitLength:5000,limitReason:'rzeczywisty przęsłowy wymiar',ecm:32000,ecmReason:'badania materiałowe'});
+  assert.equal(supportedOverride.limitConfirmed,true);
+  assert.equal(supportedOverride.errors.length,0);
+});
 
 function input(extra = {}) {
   const b = fixture.base_inputs;
