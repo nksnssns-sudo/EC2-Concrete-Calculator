@@ -68,7 +68,8 @@
     ['Mspan','M_Ed,max przęsła [kN·m/m]'],['Msupport','M_Ed,podp ze znakiem [kN·m/m]'],
     ['V','V_Ed przy zakotwieniu [kN/m]'],['N','N_Ed przy zakotwieniu [kN/m]'],['T','T_Ed [kN·m/m]'],
     ['spanArea','A_s,req dolne przęsła [mm²/m]'],['FfreeTop','A · F_Ed górne [kN/m]'],['FfreeBottom','A · F_Ed dolne [kN/m]'],
-    ['FsupportTop','B · F_Ed górne [kN/m]'],['dTop','B · d do zginania górą [mm]'],['dMin','B · d do A_s,min [mm]'],
+    ['FsupportTop','B · F_Ed całkowite górne przy zakotwieniu [kN/m]'],['FsupportBottom','B · F_Ed całkowite dolne przy zakotwieniu [kN/m]'],
+    ['dTop','B · d do zginania górą [mm]'],['dMin','B · d do A_s,min [mm]'],
     ['zTop','B · z górne przy zakotwieniu [mm]'],['zBottom','B · z dolne przy zakotwieniu [mm]'],['shift','B · przesunięcie a_l [mm]']
   ]),true);
   group('Założenia obliczeniowe',[
@@ -78,7 +79,7 @@
     check('reference','Użyj M_Rd jako warunkowego M_ref'),check('simple','B · płyta swobodnie podparta'),
     check('udl','Jedno przęsło i obciążenie równomierne do V_ref'),check('spanAreaProxy','B · zastąp wymagane pole przęsła przyjętym przy wystarczającej nośności'),
     check('noShearSteel','B · zastosuj a_l = d (bez zbrojenia na ścinanie)'),check('useBlockZ','B · przybliż ramię górne blokiem ULS'),
-    check('fullSteel','B · przy braku modelu przyjmij pełne wykorzystanie dolnej stali do obliczenia zakotwienia'),
+    check('fullSteel','B · przy znanym M_Ed,podp ≤ 0 przyjmij warunkowo pełne wykorzystanie dolnej stali'),
     check('sameStress','Uzasadniono wspólne naprężenie prętów w warstwie'),check('peak','Strefa największego momentu lub obciążenia skupionego'),
     numberField('round','Krok zaokrąglenia w górę [mm]'),check('unify','Ujednolić długości w obrębie warstwy')
   ],true);

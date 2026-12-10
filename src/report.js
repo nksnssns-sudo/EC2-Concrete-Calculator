@@ -8,6 +8,7 @@
   ];
   const sources = [
     ['EN 1992-1-1:2004', 'https://www.romatrestrutture.eu/wp-content/uploads/2018/02/EN1992-1-1_2004.pdf'],
+    ['Objaśnienie EC2 · długość podstawowa zakotwienia (źródło wtórne)', 'https://usingeurocodes.com/en/eurocode-2-1-1/Detailing/basic-anchorage-length'],
     ['Chodor-Projekt · Płyty żelbetowe, rys. 5', 'https://chodor-projekt.net/encyclopedia/plyty-zelbetowe/']
   ];
   const reportCss = 'body{font:16px/1.55 system-ui,sans-serif;color:#16313d;margin:0;background:#f3f6f5}main{max-width:980px;margin:auto;padding:28px}h1,h2,h3{line-height:1.2}h2{border-bottom:1px solid #aebfbf;padding-bottom:.5em}section{margin:2em 0}article,details{background:#fff;border:1px solid #d5e0df;padding:1em;margin:.75em 0;border-radius:8px}article h4{margin:0}article p{margin:.5em 0}math{font-size:1.05rem}math mtext{white-space:normal}.equation{background:#edf5f4;padding:.6em;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}svg{width:100%;height:auto}a{color:#106477}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.6em;border-bottom:1px solid #cbd9d8}button{font:inherit;padding:.45em .7em} @media print{body{background:white}button{display:none}main{padding:0}article{break-inside:avoid}svg{max-height:92vh}}';
@@ -34,7 +35,7 @@
         n(layer.provided) + ' / ' + n(layer.req) + '</td><td>' + (layer.chosen ? 'Ø' + n(layer.chosen) + ' / ' + n(layer.bars[1].spacing) : '—') +
         '</td><td>' + n(layer.pitch) + '</td><td>' + (lengths || '—') + '</td><td><strong>' + layer.status + '</strong></td></tr>';
     })).join('');
-    return '<p>M_Rd <strong>' + n(result.span ? result.span.result / 1e6 : null) + ' kN·m/m</strong> · ' +
+    return '<p><strong>Wynik całościowy: ' + esc(result.status) + '</strong> · M_Rd <strong>' + n(result.span ? result.span.result / 1e6 : null) + ' kN·m/m</strong> · ' +
       (result.input.mode === 'resistance' ? 'M_ref' : 'M_Ed,max') + ' <strong>' + n(result.Mref === null ? null : result.Mref / 1e6) +
       ' kN·m/m</strong></p><div class="table-scroll"><table><thead><tr><th>Węzeł / warstwa</th><th>A_s ułożone / wymagane [mm²/m]</th>' +
       '<th>Pręt dodatkowy / krok [mm]</th><th>Rozstaw wynikowy [mm]</th><th>l_bd [mm]</th><th>Status warstwy</th></tr></thead><tbody>' +
@@ -81,7 +82,7 @@
       section('2','<p>EN 1992-1-1:2004 · załącznik krajowy: '+esc(p.annex || 'nieokreślony')+
         '. Parametry liczbowe wpisuje użytkownik i sprawdza ich zgodność z załącznikiem.</p>' + operations(result.common,'2')) +
       edgeSections + section('5',summary(result) + svg(result)) +
-      section('6',result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
+      section('6','<p><strong>Wynik całościowy: '+esc(result.status)+'</strong></p>'+result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
         '<p>Wyniki odnoszą się do wskazanych lokalnych modeli. Przed zastosowaniem sprawdź obciążenia, SGU, ścinanie, skręcanie i detal na podstawie projektu.</p>') +
       section('7','<ul>'+tocItems+'</ul>') +
       section('8','<ul>'+sources.map(([name,url])=>'<li><a href="'+url+'">'+name+'</a></li>').join('')+'</ul>') +

@@ -90,6 +90,7 @@
       "mode": "known_moment",
       "inputs": {
         "Mref_kNm_per_m": 32.55,
+        "Msupport_kNm_per_m": 0,
         "Vref_kN_per_m": 32.55,
         "NEd_kN_per_m": 0,
         "d_top_for_bending_mm": 210,
@@ -115,6 +116,7 @@
       "mode": "reference_from_MRd",
       "inputs": {
         "Mref_kNm_per_m": 49.57205868934813,
+        "Msupport_kNm_per_m": 0,
         "Vref_kN_per_m": 49.57205868934813,
         "NEd_kN_per_m": 0,
         "d_top_for_bending_mm": 210,
@@ -133,8 +135,20 @@
         "sigma_bottom_MPa": 90.86956521739131,
         "lbd_top_unified_mm": 180,
         "lbd_bottom_adopted_mm": 120,
-        "geometry_status": "DO SPRAWDZENIA"
+      "geometry_status": "DO SPRAWDZENIA"
       }
+    }
+  ],
+  "review_regressions": [
+    {
+      "name": "span_capacity_failure",
+      "inputs": { "MEd_max_kNm_per_m": 60, "Msupport_kNm_per_m": 0 },
+      "expected": { "MRd_kNm_per_m": 49.57205868934813, "status": "NIE SPEŁNIA", "spanAreaProxyAllowed": false }
+    },
+    {
+      "name": "positive_support_moment_explicit_bottom_force",
+      "inputs": { "MEd_support_kNm_per_m": 10, "Ftotal_bottom_kN_per_m": 40, "phi_mm": 12, "spacing_mm": 200 },
+      "expected": { "Fbar_kN": 8, "sigma_MPa": 70.7355302630646, "lb_rqd_mm": 78.59503362562732, "lb_min_mm": 120, "lbd_adopted_mm": 120 }
     }
   ]
 }

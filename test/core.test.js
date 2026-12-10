@@ -58,7 +58,7 @@ function scenario(data) {
   const i = data.inputs;
   return input({ edges:['support'], mode:data.mode === 'known_moment' ? 'actions' : 'resistance',
     reference:data.mode !== 'known_moment', Mspan:i.Mref_kNm_per_m,V:i.Vref_kN_per_m,N:i.NEd_kN_per_m,
-    dTop:i.d_top_for_bending_mm,dMin:i.d_top_for_min_mm,zBottom:i.z_bottom_for_shear_mm });
+    Msupport:i.Msupport_kNm_per_m ?? 0,dTop:i.d_top_for_bending_mm,dMin:i.d_top_for_min_mm,zBottom:i.z_bottom_for_shear_mm });
 }
 for (const data of fixture.supported_edge_scenarios) test('support fixture · '+data.mode, () => {
   const [g,d]=calculate(scenario(data)).edges[0].layers;
@@ -85,6 +85,48 @@ test('MRd reference and uniform load inference are independent opt-ins', () => {
   const fallback=calculate(p);
   close(fallback.edges[0].layers[1].anchor.sigma,fallback.materials.fyd);
   assert.equal(fallback.edges[0].layers[1].status,REVIEW);
+});
+
+test('span resistance is compared with MEd and failure propagates without using As,prov as a proxy', () => {
+  const ref=fixture.review_regressions.find(item=>item.name==='span_capacity_failure');
+  const p=input({edges:['support'],mode:'actions',Mspan:ref.inputs.MEd_max_kNm_per_m,Msupport:ref.inputs.Msupport_kNm_per_m,spanAreaProxy:true});
+  const result=calculate(p), check=result.common.find(item=>item.title==='Nośność na zginanie w przęśle');
+  close(result.span.result/1e6,ref.expected.MRd_kNm_per_m);
+  assert.equal(check.status,FAIL);
+  assert.equal(result.spanCapacityStatus,ref.expected.status);
+  assert.equal(result.edges[0].status,ref.expected.status);
+  assert.equal(result.status,ref.expected.status);
+  assert.equal(result.edges[0].layers[1].req,null,'provided area cannot stand in for required area after capacity failure');
+  assert.equal(result.edges[0].layers[1].req===null,ref.expected.spanAreaProxyAllowed===false);
+
+  const invalid=input({edges:['support'],mode:'actions',Mspan:60,bottom:{phi:32,spacing:33,axis:41,present:true}});
+  const rejected=calculate(invalid);
+  assert.equal(rejected.errors,undefined);
+  assert.equal(rejected.span,null,'over-reinforced section is outside the singly-reinforced strain domain');
+  assert.equal(rejected.spanCapacityStatus,FAIL);
+  assert.equal(rejected.common.find(item=>item.title==='Nośność na zginanie w przęśle').status,FAIL);
+});
+
+test('positive or unknown support moment needs total bottom force at anchorage start', () => {
+  const ref=fixture.review_regressions.find(item=>item.name==='positive_support_moment_explicit_bottom_force');
+  const p=input({edges:['support'],mode:'actions',Mspan:30,Msupport:ref.inputs.MEd_support_kNm_per_m,V:20,N:0,shift:209,zBottom:201.62408681331092,fullSteel:true});
+  let result=calculate(p), bottom=result.edges[0].layers[1];
+  assert.equal(bottom.force,null);
+  assert.equal(bottom.anchor.sigma,null);
+  assert.ok(bottom.entries.some(item=>item.title==='Całkowita siła dolna przy początku zakotwienia' && item.status===REVIEW));
+  assert.equal(result.spanCapacityStatus,PASS,'fixture existing reinforcement carries 30 kNm/m');
+  p.FsupportBottom=ref.inputs.Ftotal_bottom_kN_per_m;
+  result=calculate(p); bottom=result.edges[0].layers[1];
+  assert.equal(bottom.force,40000);
+  close(bottom.anchor.sigma,ref.expected.sigma_MPa);
+  close(bottom.anchor.bars[0].F1/1000,ref.expected.Fbar_kN);
+  close(bottom.anchor.bars[0].basic,ref.expected.lb_rqd_mm);
+  close(bottom.anchor.bars[0].min,ref.expected.lb_min_mm);
+  close(bottom.anchor.bars[0].adopted,ref.expected.lbd_adopted_mm);
+  assert.ok(bottom.entries.some(item=>item.title==='Całkowita siła dolna przy początku zakotwienia' && item.symbols.includes('ze wszystkich oddziaływań')));
+  p.FsupportBottom=null; p.Msupport=null; p.fullSteel=true;
+  result=calculate(p); bottom=result.edges[0].layers[1];
+  assert.equal(bottom.force,null,'unknown support moment prevents full-steel fallback');
 });
 
 test('unknown loads, explicit zero, V sign, axial compression and tension', () => {
@@ -229,7 +271,7 @@ test('SVG uses calculated local routes, mirrors supported edge, and marks unknow
   const route={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
   const make=(edge,extra={})=>{
     const p=input({edges:[edge],ringWidth:300,ringHeight:300,cover:25,stirrupDiameter:8,wall:300,wallOffset:-25,
-      FfreeBottom:100,fullSteel:true,geometry:{free:{top:{},bottom:{basic:{...route}}},support:{top:{},bottom:{basic:{...route}}}},...extra});
+      FfreeBottom:100,FsupportBottom:100,Msupport:0,fullSteel:true,geometry:{free:{top:{},bottom:{basic:{...route}}},support:{top:{},bottom:{basic:{...route}}}},...extra});
     return {p,result:()=>calculate(p),svg:()=>global.EC2Drawing.svg(calculate(p))};
   };
   const free=make('free');
@@ -238,6 +280,7 @@ test('SVG uses calculated local routes, mirrors supported edge, and marks unknow
   assert.match(svg,/a [\d.]+ [\d.]+ 0 0 1 [\d.]+ [\d.]+/);
   assert.match(svg,/L₂ = 60 mm · R = 46 mm/);
   assert.match(svg,/D trzpienia = 80 mm/);
+  assert.match(svg,/l_dost = 222,26 mm/,'drawing lengths round only for display to two decimals');
   const freePath=svg.match(/<path data-shape="bend90"[^>]+ d="([^"]+)"/)[1];
   const arcNumbers=freePath.match(/a ([\d.]+) [\d.]+ 0 0 1 ([\d.]+) ([\d.]+)/);
   assert.ok(arcNumbers);
@@ -347,6 +390,7 @@ test('nested table of contents links every operation for both and single-edge re
       const expected=[1,2,...(edges.includes('free')?[3]:[]),...(edges.includes('support')?[4]:[]),5,6,7,8];
       assert.deepEqual(tocOrder,expected,`numeric TOC order, live=${live}, edges=${edges}`);
       assert.match(toc,/href="#r2\.1"/,'common operations are linked');
+      assert.ok(toc.includes('https://usingeurocodes.com/'),'secondary explanatory source is linked');
       assert.match(toc,/href="https:\/\/www\.romatrestrutture\.eu/,'EN source is linked from TOC');
       assert.match(toc,/href="https:\/\/chodor-projekt\.net/,'Chodor source is linked from TOC');
       assert.ok(report.indexOf('id="r7"')<report.indexOf('id="r8"'));
@@ -366,6 +410,24 @@ test('editable reinforcement geometry dimensions accept values and reject invali
   const positioned=input();
   positioned.geometry.free.top.basic={startOffset:125};
   assert.deepEqual(calculate(positioned).errors,undefined);
+});
+
+test('anchorage route validation distinguishes incomplete from invalid geometry', () => {
+  const incomplete=input();
+  incomplete.geometry.free.bottom.basic={shape:'bend90'};
+  assert.equal(calculate(incomplete).errors,undefined,'missing values remain incomplete geometry for report review');
+  for (const route of [
+    {shape:'bend90',direction:'sideways',straight:50,tail:20,mandrel:80},
+    {shape:'bend90',direction:'up',straight:50,tail:20,mandrel:0},
+    {shape:'bend90',direction:'down',straight:-1,tail:20,mandrel:80},
+    {shape:'straight',straight:20,centerY:'100'},
+    {shape:'straight',straight:20,forceAtBend:-1},
+    {shape:'loop',straight:20},
+    {shape:'straight',straight:20,envelope:'maybe'}
+  ]) {
+    const p=input(); p.geometry.free.bottom.basic=route;
+    assert.ok(calculate(p).errors?.length,JSON.stringify(route));
+  }
 });
 
 test('straight anchorage length is checked before unknown geometric data', () => {
@@ -406,6 +468,11 @@ test('90-degree bend geometry checks both directions, swept margins, length and 
     close(item.available,100+Math.PI*46/2+100);
     assert.equal(item.status,REVIEW);
   }
+  const noBendForceCase=make('down',{forceAtBend:null});
+  const noBendForce=calculate(noBendForceCase.p).edges[0].geometry;
+  assert.ok(noBendForce.some(entry=>entry.title.includes('siła do sprawdzenia docisku betonu') && entry.status===REVIEW));
+  assert.ok(!noBendForce.some(entry=>entry.title.includes('średnica trzpienia od docisku betonu')),
+    'the anchorage-start force is not substituted for the force at the bend');
   const boundary=make('down');
   boundary.p.ringWidth=227;
   boundary.p.ringHeight=427;

@@ -8,7 +8,8 @@
   const rect=(x,y,w,h,fill,stroke='#8da3ab',dash='')=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+fill+'" stroke="'+stroke+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+'/>';
   const dim=(x1,y,x2)=>line(x1,y,x2,y,muted,1)+line(x1,y-5,x1,y+5,muted,1)+line(x2,y-5,x2,y+5,muted,1);
   const vdim=(x,y1,y2)=>line(x,y1,x,y2,muted,1)+line(x-5,y1,x+5,y1,muted,1)+line(x-5,y2,x+5,y2,muted,1);
-  const mm=value=>finite(value)?n(value)+' mm':'brak danych';
+  const drawingNumber=value=>finite(value)?new Intl.NumberFormat('pl-PL',{maximumFractionDigits:2,useGrouping:false}).format(value):'brak danych';
+  const mm=value=>finite(value)?drawingNumber(value)+' mm':'brak danych';
   const title=edge=>edge.id==='free'?'A · Wieniec bez podpory · krawędź swobodna':'B · Podpora skrajna na ścianie';
   const layerName=key=>key==='top'?'Górne':'Dolne';
   const statusColor=status=>status==='NIE SPEŁNIA'?fail:status==='SPEŁNIA'?base:cage;
@@ -83,7 +84,7 @@
       out+=line(wa,contactY-7,wa,contactY+7,'#755c4c',1)+line(wb,contactY-7,wb,contactY+7,'#755c4c',1);
     }
     let noteY=chartBottom+31;
-    if(wallKnown) { out+=label(32,noteY,'Kontakt ściany z dolnym licem wieńca · b = '+mm(p.wall)+' · zakres ['+n(p.wallOffset)+'; '+n(wallEnd)+'] mm',12,'#755c4c'); noteY+=18; }
+    if(wallKnown) { out+=label(32,noteY,'Kontakt ściany z dolnym licem wieńca · b = '+mm(p.wall)+' · zakres ['+drawingNumber(p.wallOffset)+'; '+drawingNumber(wallEnd)+'] mm',12,'#755c4c'); noteY+=18; }
     else if(edge.id==='support') { out+=label(32,noteY,'Ściana nie narysowana: brak szerokości lub położenia.',12,cage); noteY+=18; }
     out+=label(32,noteY,'Długość szkicu płyty = '+illustrativeLength+' mm (wyłącznie ilustracyjna) · h_płyty = '+mm(p.h)+' · b obliczeniowe = '+mm(p.b),12);
     noteY+=18;
@@ -91,7 +92,7 @@
     noteY+=18;
     out+=label(32,noteY,'Trajektoria od x_pocz pokazana z pathModel; ciągłość z prętami płyty nie jest potwierdzona.',11,muted,'start','data-label="section-footnote-'+edge.id+'"');
     noteY+=20;
-    if(edge.layers.some(layer=>layer.chosen)) { out+=label(32,noteY,'Osi prętów dodatkowych nie podano — w przekroju nie są rysowane; rozstaw pokazano osobno.',11,muted); noteY+=16; }
+    if(edge.layers.some(layer=>layer.chosen)) { out+=label(32,noteY,'Osi prętów dodatkowych w płycie nie podano; trasa zakotwienia nie potwierdza ich ciągłości ze zbrojeniem płyty.',11,muted); noteY+=16; }
     for(const {layer,bar,model} of models) {
       const detail=layerName(layer.key).toLowerCase()+' '+bar.type+' Ø'+bar.phi+' · x_pocz '+mm(model.start)+' · '+bar.status;
       out+=label(32,noteY,detail,11,statusColor(bar.status)); noteY+=16;

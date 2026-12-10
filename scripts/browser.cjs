@@ -32,6 +32,7 @@ async function run() {
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
     fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
+    fixture.Msupport=0; fixture.FsupportBottom=100;
     const down={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
     fixture.geometry.free.bottom.basic={...down};
     fixture.geometry.free.top.basic={shape:'straight',startOffset:40,centerY:40,straight:150};
@@ -79,6 +80,7 @@ async function run() {
     };
     const exportedHtml=(await downloaded('html')).toString();
     assert.match(exportedHtml,/<math/);
+    assert.ok(exportedHtml.includes('https://usingeurocodes.com/'));
     assert.match(exportedHtml,/href="https:\/\/www\.romatrestrutture\.eu/);
     const tocHtml=exportedHtml.slice(exportedHtml.indexOf('<section id="r7"'),exportedHtml.indexOf('<section id="r8"'));
     assert.deepEqual([...tocHtml.matchAll(/<li><a href="#r([1-8])">/g)].map(match=>Number(match[1])),[1,2,3,5,6,7,8]);
@@ -92,6 +94,7 @@ async function run() {
     assert.ok(png.readUInt32BE(20)>2000);
     const json=JSON.parse(await downloaded('save'));
     assert.equal(json.input.Mspan,32.55);
+    assert.equal(json.input.FsupportBottom,100);
     assert.equal(json.input.T,null);
     assert.equal(json.input.N,0);
     await importData({...json.input,edges:['support']});
@@ -110,7 +113,19 @@ async function run() {
     assert.match(supportSvg,/zakres \[-25; 275\] mm/);
     assert.match(supportSvg,/EN 1992-1-1:2004/);
     assert.match(supportSvg,/oś przyjęta z c_nom od góry = 209 mm/);
+    assert.ok(supportSvg.includes('l_dost = 222,26 mm'));
     await page.locator('#drawing svg').screenshot({path:path.join(out,'supported-edge.png')});
+    const overload={...structuredClone(json.input),edges:['support'],Mspan:60,Msupport:0};
+    await importData(overload);
+    assert.match(await page.locator('#summary').innerText(),/NIE SPEŁNIA/,'span resistance failure is visible in the browser report');
+    assert.match(await popup.locator('main').innerText(),/M_Rd ≥ M_Ed,max/);
+    const positiveMoment={...structuredClone(json.input),edges:['support'],Mspan:30,Msupport:10,FsupportBottom:null};
+    await importData(positiveMoment);
+    assert.match(await popup.locator('main').innerText(),/Podaj F_Ed,całk z uzasadnionego modelu/);
+    positiveMoment.FsupportBottom=40;
+    await importData(positiveMoment);
+    assert.match(await popup.locator('main').innerText(),/40000/,'explicit total force is shown in calculation operations');
+    await importData(json.input);
     await page.setViewportSize({width:390,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     await page.getByLabel('Grubość h [mm]').fill('30');

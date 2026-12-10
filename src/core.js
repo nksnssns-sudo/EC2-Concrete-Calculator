@@ -19,7 +19,7 @@
     simple: false, reference: false, udl: false, fullSteel: false, spanAreaProxy: false,
     noShearSteel: false, sameStress: false, useBlockZ: false, peak: true,
     Mspan: null, Msupport: null, V: null, N: null, T: null, spanArea: null,
-    FfreeTop: null, FfreeBottom: null, FsupportTop: null, zTop: null, zBottom: null,
+    FfreeTop: null, FfreeBottom: null, FsupportTop: null, FsupportBottom: null, zTop: null, zBottom: null,
     dTop: null, dMin: null, shift: null, extension: null, transverse: '',
     geometry: {
       free: { top: {}, bottom: {} },
@@ -49,7 +49,7 @@
       'Sprawdź α wg tab. 8.2, w tym α₂α₃α₅ ≥ 0,7.');
     check(known(p.kA) && p.kA > 0 && p.kA <= 1, 'kA musi należeć do (0, 1].');
     check(p.kM === 0.25 || (p.kM === 0.15 && p.reduction), 'kM = 0,15 wymaga potwierdzenia dopuszczalności.');
-    for (const key of ['Mspan', 'FfreeTop', 'FfreeBottom', 'FsupportTop', 'spanArea', 'extension']) {
+    for (const key of ['Mspan', 'FfreeTop', 'FfreeBottom', 'FsupportTop', 'FsupportBottom', 'spanArea', 'extension']) {
       check(p[key] === null || (known(p[key]) && p[key] >= 0), key + ' musi być nieujemne lub puste.');
     }
     for (const key of ['Msupport', 'V', 'N', 'T']) check(p[key] === null || known(p[key]), 'Nieprawidłowe ' + key + '.');
@@ -60,9 +60,22 @@
     check(p.wallOffset === null || known(p.wallOffset), 'Przesunięcie ściany względem wieńca musi być liczbą lub być puste.');
     for (const key of ['dTop', 'dMin', 'zTop', 'zBottom']) check(p[key] === null || p[key] < p.h - p.cover, key + ' poza przekrojem.');
     check(p.ln === null || p.leff === null || p.leff >= p.ln, 'l_eff nie może być mniejsze od l_n.');
+    const routeNumeric = ['startOffset','centerY','straight','tail','mandrel','coverRequired','coverActual','ab','forceAtBend'];
     for (const [edge, sides] of Object.entries(p.geometry || {})) for (const [layer, families] of Object.entries(sides || {})) for (const [family, route] of Object.entries(families || {})) {
-      check(route.startOffset === undefined || route.startOffset === null || (known(route.startOffset) && Math.abs(route.startOffset) <= 10000),
-        'Położenie początku zakotwienia musi być współrzędną względną w zakresie ±10000 mm (' + edge + ', ' + layer + ', ' + family + ').');
+      if (!route || typeof route !== 'object' || Array.isArray(route)) { check(false, 'Nieprawidłowa trasa (' + edge + ', ' + layer + ', ' + family + ').'); continue; }
+      const where = '(' + edge + ', ' + layer + ', ' + family + ')';
+      for (const key of routeNumeric) check(route[key] === undefined || route[key] === null || known(route[key]), key + ' musi być liczbą lub być pusty ' + where + '.');
+      check(route.startOffset === undefined || route.startOffset === null || Math.abs(route.startOffset) <= 10000,
+        'Położenie początku zakotwienia musi być współrzędną względną w zakresie ±10000 mm ' + where + '.');
+      check(route.shape === undefined || route.shape === null || route.shape === '' || ['straight','bend90'].includes(route.shape), 'Nieznany kształt trasy ' + where + '.');
+      check(route.direction === undefined || route.direction === null || route.direction === '' || ['up','down'].includes(route.direction), 'Nieznany kierunek zagięcia ' + where + '.');
+      check(route.envelope === undefined || route.envelope === null || route.envelope === '' || ['pass','fail'].includes(route.envelope), 'Nieznany status obwiedni trasy ' + where + '.');
+      check(route.stirrupEnvelopeConfirmed === undefined || typeof route.stirrupEnvelopeConfirmed === 'boolean', 'Status potwierdzenia strzemion musi być logiczny ' + where + '.');
+      check(route.straight === undefined || route.straight === null || route.straight >= 0, 'L₁ nie może być ujemne ' + where + '.');
+      check(route.tail === undefined || route.tail === null || route.tail >= 0, 'L₂ nie może być ujemne ' + where + '.');
+      check(route.mandrel === undefined || route.mandrel === null || route.mandrel > 0, 'Średnica trzpienia D musi być dodatnia ' + where + '.');
+      check(route.ab === undefined || route.ab === null || route.ab > 0, 'Wymiar a_b musi być dodatni ' + where + '.');
+      check(route.forceAtBend === undefined || route.forceAtBend === null || route.forceAtBend >= 0, 'F_bt nie może być ujemne ' + where + '.');
     }
     for (const name of ['top', 'bottom']) {
       const bar = p[name];
@@ -348,7 +361,7 @@
         if(mandrel<minSteel) failures.push(FAIL);
         r.check(label+' · średnica trzpienia dla stali','D','≥','D_min',mandrel,minSteel,'mm',source,'Spełniono minimalną średnicę gięcia stali.');
       } else needsReview=true;
-      const fb=known(detail.forceAtBend)&&detail.forceAtBend>=0?detail.forceAtBend*1000:force;
+      const fb=known(detail.forceAtBend)&&detail.forceAtBend>=0?detail.forceAtBend*1000:null;
       const fcd=Math.min(p.fck,55)*p.acc/p.gc;
       const bearing=known(ab)&&ab>0&&known(fb)?fb*(1/ab+1/(2*bar.phi))/fcd:null;
       if(known(bearing)) {
@@ -357,7 +370,12 @@
           if(mandrel<Math.max(minSteel,bearing)) failures.push(FAIL);
           r.check(label+' · trzpień z uwzględnieniem betonu','D','≥','max(D_min;D_c)',mandrel,Math.max(minSteel,bearing),'mm',source,'Średnica trzpienia spełnia sprawdzenia stali i betonu.');
         } else needsReview=true;
-      } else needsReview=true;
+      } else {
+        needsReview=true;
+        r.step(label+' · siła do sprawdzenia docisku betonu','F_bt ≥ 0','brak niezależnej siły w pręcie przy łuku',null,'kN/pręt',source,
+          'Nie podstawia się siły z początku zakotwienia ani umownego pełnego wykorzystania stali za siłę przy łuku.',
+          {status:REVIEW,conclusion:'Podaj F_bt w miejscu zagięcia z uzasadnionego modelu.'});
+      }
       if(detail.envelope==='fail') failures.push(FAIL);
       return {status:failures.length?FAIL:REVIEW,available:length,pathModel};
     }
@@ -474,6 +492,19 @@
     common.step('Moment odniesienia w przęśle', p.mode === 'resistance' ? 'M_ref = M_Rd' : 'M_ref = M_Ed,max',
       p.mode === 'resistance' ? n(Mref) : n(p.Mspan) + ' × 10⁶', Mref, 'N·mm/m', spanSource,
       'Moment dodatni rozciąga dół. M_Rd jest nośnością, a M_Ed oddziaływaniem.', { status: Mref === null ? REVIEW : NA });
+    let spanCapacityStatus = p.mode === 'actions' ? REVIEW : NA;
+    if (p.mode === 'actions' && p.Mspan !== null) {
+      if (span) {
+        spanCapacityStatus = common.check('Nośność na zginanie w przęśle', 'M_Rd', '≥', 'M_Ed,max',
+          span.result, p.Mspan * 1e6, 'N·mm/m', ec('6.1'),
+          'Porównano nośność obliczoną z istniejącego zbrojenia z maksymalnym momentem obliczeniowym.');
+      } else {
+        common.step('Nośność na zginanie w przęśle', 'M_Rd ≥ M_Ed,max', 'nieważna dziedzina lub model przekroju', null,
+          'N·mm/m', ec('6.1'), 'Wartość M_Rd nie może być przyjęta, gdy model przekroju nie spełnia warunków odkształceń lub dziedziny.',
+          {status:FAIL, conclusion:'Nie można wykazać nośności przęsła; popraw dane lub przekrój.'});
+        spanCapacityStatus = FAIL;
+      }
+    }
     const edges = p.edges.map(id => {
       const free = id === 'free';
       const edgeChecks = recorder();
@@ -536,10 +567,11 @@
           }
           const z = p.zTop ?? (p.useBlockZ ? inverse?.z : null);
           if (p.FsupportTop !== null || (known(moment) && (moment === 0 || known(z)))) {
-            force = r.step('Siła górna przy początku zakotwienia', p.FsupportTop !== null ? 'F = 1000 F_Ed' : 'F = M_g/z',
+            force = r.step(p.FsupportTop !== null ? 'Całkowita siła górna przy początku zakotwienia' : 'Siła górna przy początku zakotwienia', p.FsupportTop !== null ? 'F_sd = F_Ed,całk' : 'F = M_g/z',
               p.FsupportTop !== null ? n(p.FsupportTop) + ' × 1000' : moment === 0 ? '0 (jawny moment zerowy)' : n(moment) + '/' + n(z),
-              p.FsupportTop !== null ? p.FsupportTop * 1000 : moment === 0 ? 0 : moment / z, 'N/m', ec('6.1, 8.4.3'),
-              'z [mm] z modelu użytkownika lub jawnego przybliżenia blokiem ULS. Zweryfikuj inne oddziaływania w przekroju początku zakotwienia.');
+              p.FsupportTop !== null ? p.FsupportTop * 1000 : moment === 0 ? 0 : moment / z, 'N/m', p.FsupportTop !== null ? 'Dane użytkownika / model statyczny' : ec('6.1, 8.4.3'),
+              p.FsupportTop !== null ? 'F_Ed,całk [kN/m] obejmuje wynikową siłę rozciągającą w górnych prętach na początku zakotwienia ze wszystkich oddziaływań.' :
+                'z [mm] z modelu użytkownika lub jawnego przybliżenia blokiem ULS. Zweryfikuj inne oddziaływania w przekroju początku zakotwienia.');
           }
           if (p.partial) {
             const extension = p.leff === null ? null : r.step('Wymagany zasięg w przęśle', 'l_wym = 0,2 l_eff',
@@ -548,7 +580,8 @@
             extra.push(r.check('Kontrola zasięgu', 'l_wprow', '≥', 'l_wym', p.extension, extension, 'mm', ec('9.3.1.2(2)'), 'Zasięg spełnia przyjęty warunek długości.'));
           }
         } else {
-          const base = p.spanArea ?? (p.spanAreaProxy ? spanAs : null);
+          const proxyAllowed = !(p.mode === 'actions' && p.Mspan !== null && spanCapacityStatus !== PASS);
+          const base = p.spanArea ?? (p.spanAreaProxy && proxyAllowed ? spanAs : null);
           if (p.simple && base !== null) req = r.step('Pole dolne doprowadzone do podpory', 'A_s,req = 0,5 A_s,req,prz',
             '0,5 × ' + n(base), 0.5 * base, 'mm²/m', ec('9.3.1.2(1)'),
             p.spanArea === null ? 'Przyjęto A_s,prov zamiast A_s,req przy założeniu wystarczającej nośności przęsła.' :
@@ -570,11 +603,23 @@
                 'max(' + values.map(n).join('; ') + ')', Math.max(...values), 'mm²/m', ec('6.1 i 9.3.1.2(1)'),
                 'Uwzględnij nośność dodatniego momentu i znane wymaganie doprowadzenia.');
             } else extra.push(FAIL);
-            extra.push(REVIEW);
+            if (p.FsupportBottom === null) extra.push(REVIEW);
           }
           const shift = p.shift ?? (p.noShearSteel ? dBottom : null);
           const z = p.zBottom;
-          if (V !== null && p.N !== null && (V === 0 || (shift !== null && z !== null))) {
+          if (p.FsupportBottom !== null) {
+            force = r.step('Całkowita siła dolna przy początku zakotwienia', 'F_sd = F_Ed,całk',
+              n(p.FsupportBottom) + ' × 1000', p.FsupportBottom * 1000, 'N/m', 'Dane użytkownika / model statyczny',
+              'F_Ed,całk [kN/m] obejmuje wynikową siłę rozciągającą w dolnych prętach na początku zakotwienia, ze wszystkich oddziaływań. Nie jest sumą składników bez modelu przekroju.');
+          } else if (p.Msupport !== null && p.Msupport > 0) {
+            r.step('Całkowita siła dolna przy początku zakotwienia', 'F_sd = F_Ed,całk', 'brak całkowitej siły dla dodatniego M_Ed,podp', null,
+              'N/m', ec('6.1, 8.4.3'), 'Przy dodatnim momencie dołem występuje rozciąganie zginające. Sam składnik |V|a_l/z + N_Ed go nie obejmuje.',
+              {status:REVIEW, conclusion:'Podaj F_Ed,całk z uzasadnionego modelu dla początku zakotwienia; nie wyznaczono l_bd na podstawie samego ścinania.'});
+          } else if (p.Msupport === null) {
+            r.step('Całkowita siła dolna przy początku zakotwienia', 'F_sd = F_Ed,całk', 'brak momentu i całkowitej siły', null,
+              'N/m', ec('6.1, 8.4.3'), 'Bez M_Ed,podp nie można wykluczyć dodatniego momentu rozciągającego dół.',
+              {status:REVIEW, conclusion:'Podaj moment na podporze i pełny model siły w dolnej stali; nie wyznaczono l_bd.'});
+          } else if (V !== null && p.N !== null && (V === 0 || (shift !== null && z !== null))) {
             force = r.step('Siła dolna przy początku zakotwienia', 'F_sd = |V| a_l/z + N_Ed',
               (V === 0 ? '0' : '|' + n(V) + '| × ' + n(shift) + '/' + n(z)) + ' + (' + n(1000 * p.N) + ')',
               (V === 0 ? 0 : Math.abs(V) * shift / z) + p.N * 1000, 'N/m', ec('9.2.1.4(2) (9.3), 9.2.1.3, 9.3.1.1(4)'),
@@ -582,7 +627,7 @@
           }
         }
         const layoutResult = layout(p, bar, req, r);
-        if (!free && !top && force === null && p.fullSteel && layoutResult.provided > 0) {
+        if (!free && !top && force === null && p.Msupport !== null && p.Msupport <= 0 && p.fullSteel && layoutResult.provided > 0) {
           force = r.step('Pełne wykorzystanie stali do obliczenia zakotwienia', 'F_ref = A_s,prov f_yd',
             n(layoutResult.provided) + ' × ' + n(m.fyd), layoutResult.provided * m.fyd, 'N/m', 'Jawne założenie wykonawcze',
             'Brak kompletnego modelu V i N. Założenie nie sprawdza ścinania ani nośności w przekroju.');
@@ -593,7 +638,7 @@
           const path = p.geometry?.[id]?.[key]?.[family];
           return { ...item, path, ...geometry(p, path, item, item.F1, drawings) };
         });
-        const status = mergeStatus([...extra, ...layoutResult.checks, anchor.status, ...detail.map(item => item.status),
+        const status = mergeStatus([...extra, ...(p.mode === 'actions' ? [spanCapacityStatus] : []), ...layoutResult.checks, anchor.status, ...detail.map(item => item.status),
           ...(free || p.partial || p.udl || p.fullSteel || p.spanAreaProxy || p.mode === 'resistance' || !p.annex.trim() ||
             p.T !== 0 || p.alphas.some(a => a < 1) ? [REVIEW] : [])]);
         return { key, ...layoutResult, force, moment, min, inverse, anchor, detail, status, entries: r.entries };
@@ -605,7 +650,8 @@
         { status: REVIEW, conclusion: text + ' Raport obejmuje lokalne kontrole, a nie pełny projekt konstrukcji.' });
       return { id, layers, geometry: drawings.entries, checks: edgeChecks.entries, status: mergeStatus([REVIEW, ...(!free && p.simple ? [spanGeometry] : []), ...edgeChecks.entries.map(item => item.status).filter(Boolean), ...layers.map(layer => layer.status)]) };
     });
-    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, edges };
+    const status = mergeStatus([spanCapacityStatus, ...edges.map(edge => edge.status)]);
+    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, edges, status };
   }
 
   const api = { defaults, calculate, number, area, density, steelArea, PASS, FAIL, REVIEW, NA };
