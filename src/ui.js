@@ -9,6 +9,7 @@
   const nums = fields => fields.map(([key,label]) => numberField(key,label));
   const controls = [];
   let result = null, reportWindow = null, previousDirection = defaults.direction;
+  let directionData = { X: null, Y: null };
   const directionScoped = new Set([
     'ln','bearing1','bearing2','otherSupport','leff','leffMode','Mspan','Msupport','V','N','T','spanArea',
     'FfreeTop','FfreeBottom','FsupportTop','FsupportBottom','dTop','dMin','zTop','zBottom','shift',
@@ -20,6 +21,15 @@
     const end = parts.pop();
     for (const part of parts) obj = obj[part] ??= {};
     obj[end] = value;
+  }
+  function snapshotDirection(input) {
+    const snapshot = {};
+    for (const key of directionScoped) put(snapshot,key,get(input,key));
+    return snapshot;
+  }
+  function setControlValue(item,value) {
+    if (item.type === 'checkbox') item.control.checked = value === true;
+    else item.control.value = Array.isArray(value) ? value.join(' ') : value ?? '';
   }
   function fields(items) {
     const grid = document.createElement('div');
@@ -139,16 +149,17 @@
   }
 
   function apply(input) {
+    directionData = structuredClone(input.directionData && typeof input.directionData === 'object' ? input.directionData : { X: null, Y: null });
     for (const {key,type,control} of controls) {
       const imported = get(input,key);
       let value = key.startsWith('edges.') ? input.edges.includes(key.slice(6)) : imported === undefined ? get(defaults,key) : imported;
       if (key === 'reverseLoad.mode' && input.reverseLoad === undefined) value = 'known';
       if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
       if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
-      if (type === 'checkbox') control.checked = value === true;
-      else control.value = Array.isArray(value) ? value.join(' ') : value ?? '';
+      setControlValue({type,control},value);
     }
     previousDirection=input.direction ?? defaults.direction;
+    if (!directionData[previousDirection]) directionData[previousDirection] = snapshotDirection(input);
     const s = input.sgu || {};
     const set = (id,value) => { const node=$(id); if(node) node.value=value ?? ''; };
     set('sgu-load-mode',s.loadMode ?? 'direct'); set('sgu-pqp',s.pqp); set('sgu-gk',s.gk);
@@ -171,7 +182,7 @@
       phi:optionalNumber('sgu-phi'),ecm:optionalNumber('sgu-ecm'),ecmReason:$('sgu-ecm-reason')?.value||'',
       fctEff:optionalNumber('sgu-fct'),limitLength:optionalNumber('sgu-llim'),limitReason:$('sgu-llim-reason')?.value||'',limitConfirmed:$('sgu-llim-confirm')?.checked===true};
   }
-  function read() {
+  function read(persistDirection = true) {
     const data = structuredClone(defaults);
     data.edges = [];
     for (const {key,type,control} of controls) {
@@ -185,6 +196,8 @@
         (type === 'number' || key === 'eta1' || key === 'kM') ? raw === '' ? null : Number(raw) : raw;
       put(data,key,value);
     }
+    if (persistDirection) directionData[data.direction] = snapshotDirection(data);
+    data.directionData = structuredClone(directionData);
     data.reverseLoad.gkIncludesSelfWeight = data.reverseLoad.gkIncludesSelfWeight === 'yes' ? true :
       data.reverseLoad.gkIncludesSelfWeight === 'no' ? false : null;
     data.sgu=readSgu();
@@ -252,7 +265,7 @@
         if(stroke==='#b9650a'||(stroke==='#1659ae'&&(strokeWidth==='4'||strokeWidth==='3'))) path.style.display='none';
       }
       const caption=svg.querySelector('text[x="600"][y="65"]');
-      if(caption) caption.textContent=calculated?'Trasy w raporcie obliczeniowym poniżej; rysowanie wyłącznie z pathModel.':'Wprowadź dane; niepełna geometria pozostaje niewykazana.';
+      if(caption) caption.textContent=calculated?'Schemat geometryczny, nie w skali; trasy wyłącznie z pathModel w raporcie poniżej.':'Schemat geometryczny, nie w skali; niepełna geometria pozostaje niewykazana.';
       const pxPerMm=0.4, ringWidthPx=Number.isFinite(input.ringWidth)&&input.ringWidth>0?input.ringWidth*pxPerMm:null;
       const ringHeightPx=Number.isFinite(input.ringHeight)&&input.ringHeight>0?input.ringHeight*pxPerMm:null;
       const slab=ref.querySelector('#slab-section')||[...ref.querySelectorAll('rect')].find(node=>node.getAttribute('width')==='1040'&&node.getAttribute('height')==='96');
@@ -440,7 +453,9 @@
     const entries = keys.map(key => controls.find(control => control.key === key)).filter(Boolean);
     if (!entries.length) {
       if(!keys.some(key=>key.startsWith('geometry.'))) return;
-      const detail = [...$('fields').querySelectorAll('details.sub')].find(item => keys.some(key => [...item.querySelectorAll('input,select')].some(control => controls.find(entry => entry.control === control)?.key.startsWith(key.replace(/\.[^.]+$/,'.')))));
+      const geometryKey=keys.find(key=>key.startsWith('geometry.'));
+      const detail = [...$('fields').querySelectorAll('details.sub')].find(item =>
+        [...item.querySelectorAll('input,select')].some(control => controls.find(entry => entry.control === control)?.key.startsWith(geometryKey+'.')));
       if (detail) { detail.open = true; detail.scrollIntoView({block:'center',behavior:'smooth'}); }
       $('message').textContent = 'Otworzono zaawansowane pola geometrii zakotwienia.';
       return;
@@ -535,12 +550,15 @@
     if (event.target.id === 'load') return;
     const entry=controls.find(item=>item.control===event.target);
     if (entry?.key === 'direction' && event.target.value !== previousDirection) {
+      const nextDirection=event.target.value;
+      const current=read(false);
+      directionData[previousDirection]=snapshotDirection(current);
+      const restored=directionData[nextDirection];
       for (const item of controls) if (directionScoped.has(item.key)) {
-        const fallback=get(defaults,item.key);
-        if (item.type === 'checkbox') item.control.checked=fallback === true;
-        else item.control.value=Array.isArray(fallback)?fallback.join(' '):fallback ?? '';
+        const fallback=item.key === 'leffMode' ? defaults.leffMode : item.type === 'checkbox' ? false : null;
+        setControlValue(item,restored ? get(restored,item.key) : fallback);
       }
-      previousDirection=event.target.value;
+      previousDirection=nextDirection;
       invalidate();
       $('message').textContent='Kierunek zmieniony: dane rozpiętości, zbrojenia i oddziaływań wyczyszczono. Potwierdź je osobno dla wybranego kierunku.';
       return;
