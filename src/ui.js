@@ -45,7 +45,11 @@
   }
   function syncLegacyOtherSupport() {
     const legacy = controls.find(item => item.key === 'otherSupport');
-    if (legacy) legacy.control.closest('label').hidden = legacy.control.value.trim() === '';
+    const bearing = controls.find(item => item.key === 'bearing2');
+    if (legacy) {
+      if (!legacy.control.value.trim() && bearing?.control.value.trim()) legacy.control.value = bearing.control.value;
+      legacy.control.closest('label').hidden = false;
+    }
   }
   function syncGeometricLength() {
     const span = controls.find(item => item.key === 'ln')?.control;
@@ -78,10 +82,25 @@
       geometric.classList.toggle('auto-calculated',!lGeomManualToggle?.checked);
     }
   }
-  function syncLeffMode() {
+  function syncLeffMode(calculated=null) {
     const automatic = controls.find(item => item.key === 'leffMode')?.control.value === 'auto';
     const manual = controls.find(item => item.key === 'leff');
-    if (manual) manual.control.closest('label').hidden = automatic;
+    const override = manualToggles.get('leffMode')?.toggle.checked === true;
+    if (manual) {
+      manual.control.closest('label').hidden = false;
+      manual.control.readOnly = automatic && !override;
+      manual.control.classList.toggle('auto-calculated',automatic && !override);
+      if (automatic && !override) {
+        const ln=Number(controls.find(item=>item.key==='ln')?.control.value);
+        const h=Number(controls.find(item=>item.key==='h')?.control.value);
+        const t1=Number(controls.find(item=>item.key==='bearing1')?.control.value);
+        const t2=Number(controls.find(item=>item.key==='bearing2')?.control.value);
+        const fallback=Number.isFinite(ln)&&Number.isFinite(h)&&Number.isFinite(t1)&&Number.isFinite(t2)
+          ? ln+Math.min(h/2,t1/2)+Math.min(h/2,t2/2) : null;
+        const computed = calculated?.supportGeometry?.automaticSpan ?? calculated?.autoSpan ?? fallback;
+        if (Number.isFinite(computed)) manual.control.value = computed;
+      }
+    }
     if (autoDisplays.has('leff')) autoDisplays.get('leff').row.hidden = !automatic;
     const field = $('span-effective-field-2');
     if (field) field.style.display = automatic ? 'none' : '';
@@ -322,7 +341,6 @@
       if (key === 'reverseLoad.mode' && input.reverseLoad === undefined) value = 'known';
       if (key === 'freeExtension' && (value === null || value === undefined || value === '')) value = 0;
       if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
-      if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
       if(key==='extensionMode'&&imported===undefined&&input.extension!==null&&input.extension!==undefined) value='manual';
       if(['top.axisMode','bottom.axisMode'].includes(key)&&imported===undefined) {
         const side=key.split('.')[0]; value=input[side]?.axis!==null&&input[side]?.axis!==undefined?'manual':'auto';
@@ -769,6 +787,7 @@
     const input=read(), preview=calculate(input);
     renderInteractive(input,preview.errors ? null : preview);
     syncAutoDisplays(preview.errors ? null : preview);
+    syncLeffMode(preview.errors ? null : preview);
     syncExtensionMode(preview.errors ? null : preview);
     syncAxisModes();
     setDiagramExports(!preview.errors);

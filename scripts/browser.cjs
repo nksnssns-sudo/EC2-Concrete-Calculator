@@ -69,7 +69,7 @@ async function run() {
     const legacy={...structuredClone(fixture)};
     for (const key of ['leffMode','bearing1','bearing2','lx','ly','plateWork','lGeom','freeLd','freeExtension','reverseLoad']) delete legacy[key];
     await importData(legacy);
-    assert.equal(await page.getByLabel('Sposób wyznaczenia rozpiętości efektywnej l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
+    assert.equal(await page.getByLabel('Sposób wyznaczenia rozpiętości efektywnej l_eff').inputValue(),'auto','legacy JSON defaults l_eff back to automatic mode');
     assert.equal(await page.getByLabel('Tryb główny SGU').inputValue(),'known','legacy JSON retains the known-load Stage-A path');
     assert.equal(await page.getByLabel('Grubość płyty h [mm]').inputValue(),String(fixture.h));
     await importData({...structuredClone(fixture),dTop:null,dMin:null,zBottom:null});
@@ -83,7 +83,7 @@ async function run() {
     await page.getByLabel('Otulina nominalna płyty c_nom [mm]').dispatchEvent('input');
     assert.match(await page.locator('#top-field-2').textContent(),/34 mm/,'auto axis updates on cover edit');
     assert.match(await page.locator('#top-field-3').textContent(),/206 mm/,'effective depth follows the auto axis');
-    await page.getByLabel('Góra warstwa zbrojenia · sposób wyznaczenia osi').selectOption('manual');
+    await page.locator('#top-axisMode-manual').check();
     const topAxisInput=page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]');
     assert.equal(await topAxisInput.evaluate(el=>el.closest('label').hidden),false);
     await topAxisInput.fill('35'); await topAxisInput.dispatchEvent('input');
@@ -107,7 +107,7 @@ async function run() {
     }
     await page.getByLabel('Góra warstwa zbrojenia · pręty dochodzą do przekroju zakotwienia').check();
     await page.getByLabel('Dół warstwa zbrojenia · pręty dochodzą do przekroju zakotwienia').check();
-    await page.getByLabel('Góra warstwa zbrojenia · sposób wyznaczenia osi').selectOption('manual');
+    await page.locator('#top-axisMode-manual').check();
     await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').fill('42');
     await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
     const directionalJson=JSON.parse(await downloaded('save'));
@@ -142,7 +142,7 @@ async function run() {
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.equal(await page.locator('#results').isHidden(),false);
     assert.match(await reactivePopup.locator('main').innerText(),/250.*29.*221/,'open report refreshes from the same recalculated state');
-    await page.getByLabel('Góra warstwa zbrojenia · sposób wyznaczenia osi').selectOption('manual');
+    await page.locator('#top-axisMode-manual').check();
     await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').fill('33');
     await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
     await page.locator('#top-field-2').click();
@@ -238,15 +238,16 @@ async function run() {
     assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 830 mm · potwierdzona/);
     assert.match(await page.locator('#span-effective-field-1').textContent(),/l_eff,auto wg §5\.3\.2\.2 = 4105 mm/);
     const manualLeffInput=page.getByLabel('Ręczna rozpiętość efektywna między podporami l_eff [mm]');
-    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true,'auto l_eff does not show a blank manual field');
-    await page.getByLabel('Sposób wyznaczenia rozpiętości efektywnej l_eff').selectOption('manual');
+    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),false,'auto l_eff is displayed in the main field');
+    assert.notEqual(await manualLeffInput.inputValue(),'4000','auto l_eff replaces the imported manual value in the main field');
+    await page.locator('#leffMode-manual').check();
     assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),false,'manual l_eff is explicit and editable in manual mode');
     await manualLeffInput.fill('4104'); await manualLeffInput.dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#span-effective-field-2').textContent(),/l_eff ręczne, przyjęte = 4104 mm/);
     await page.getByRole('button',{name:'Przywróć l_eff automatyczne'}).click();
     assert.equal(await page.getByLabel('Sposób wyznaczenia rozpiętości efektywnej l_eff').inputValue(),'auto','reset explicitly restores the auto source');
-    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true);
+    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),false);
     await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').fill('0');
     await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').dispatchEvent('input');
     assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 840 mm · do potwierdzenia/,'changed span invalidates stale proposal confirmation');
