@@ -60,20 +60,40 @@
       });
     }
 
+    const leffM = result.input.leff / 1000;
+    const mRd = result.span.result / 1e6;
+    const pEdLim = 8 * mRd / (leffM ** 2);
+    if (!known(pEdLim) || pEdLim <= 0) {
+      return review('Nie można wyznaczyć granicy obciążenia dla podanego MRd i l_eff.', {
+        direction: model.direction, zone: model.zone, leff: result.input.leff
+      });
+    }
+
     return {
       valid: true,
       status: core.REVIEW,
       direction: model.direction,
       zone: model.zone,
       model: 'one-way / simply-supported / uniform-load',
-      mRd: result.span.result / 1e6,
+      mRd,
       mRdUnit: 'kN·m/m',
+      pEdLim,
+      pEdLimUnit: 'kN/m²',
       leff: result.input.leff,
       leffUnit: 'mm',
       reinforcement: { as: result.spanAs, asUnit: 'mm²/m', phi: input.bottom.phi, spacing: input.bottom.spacing },
       section: { d: result.dBottom, dUnit: 'mm', h: input.h, b: input.b },
       material: { fyd: result.materials.fyd, fydUnit: 'MPa' },
       source: 'EC2.calculate().span.result — existing SGN flexural resistance calculation',
+      operations: [{
+        title: 'Granica równomiernego obciążenia ze względu na zginanie SGN',
+        formula: 'p_Ed,lim = 8 m_Rd / l_eff²',
+        substitution: '8 × ' + mRd + ' / (' + leffM + ')²',
+        value: pEdLim,
+        unit: 'kN/m²',
+        source: 'EN 1992-1-1:2004, §6.1; model jednoprzęsłowego pasa swobodnie podpartego z równomiernym obciążeniem',
+        symbols: 'm_Rd — nośność istniejącego zbrojenia przęsłowego [kN·m/m]; l_eff — rzeczywista rozpiętość efektywna EC2 [m].'
+      }],
       limitations: [
         'MRd is a section resistance, not an actual service moment or an overall structural PASS.',
         'Support-zone reinforcement, shear, punching, anchorage, and other required checks are separate.'

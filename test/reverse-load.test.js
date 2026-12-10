@@ -28,6 +28,9 @@ test('reverse resistance reuses SGN span MRd for actual direction-specific botto
   assert.equal(result.reinforcement.as, 565.4866776461628);
   assert.equal(result.section.d, 209);
   assert.ok(Math.abs(result.mRd - 49.57205868934813) < 1e-10);
+  assert.ok(Math.abs(result.pEdLim - 24.786029344674064) < 1e-10);
+  assert.equal(result.operations[0].unit, 'kN/m²');
+  assert.match(result.operations[0].substitution, /4\)²/);
   assert.deepEqual(p, before, 'reverse adapter must not mutate SGN data');
 });
 
@@ -62,4 +65,12 @@ test('reverse resistance refuses an invalid singly reinforced section', () => {
   const invalid = calculateReverseResistance(input({ bottom: { phi: 32, spacing: 33, axis: 41, present: true } }), model);
   assert.equal(invalid.valid, false);
   assert.equal(invalid.mRd, null);
+});
+
+test('reverse resistance reports bending limit from the independent SGN reference case', () => {
+  const result = calculateReverseResistance(input(), model);
+  assert.ok(Math.abs(result.mRd - 49.57205868934813) < 1e-10);
+  assert.ok(Math.abs(result.pEdLim - 24.786029344674064) < 1e-10);
+  assert.equal(result.pEdLimUnit, 'kN/m²');
+  assert.equal(result.status, REVIEW, 'bending limit does not certify shear, punching, or anchorage');
 });
