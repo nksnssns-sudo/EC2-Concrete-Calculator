@@ -38,6 +38,10 @@
     const confirmation = controls.find(item => item.key === 'secondSupportConfirmed');
     if (confirmation) confirmation.control.closest('label').hidden = !automatic;
   }
+  function syncLegacyOtherSupport() {
+    const legacy = controls.find(item => item.key === 'otherSupport');
+    if (legacy) legacy.control.closest('label').hidden = legacy.control.value.trim() === '';
+  }
   function fields(items) {
     const grid = document.createElement('div');
     grid.className = 'grid';
@@ -114,7 +118,7 @@
   group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
       ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
-      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Szerokość drugiego oparcia (pozostałe obliczenia) [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · zasięg przyjęty od lica [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
+      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · zasięg przyjęty od lica [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
     select('bearing2Mode','Źródło t₂',[['manual','Ręcznie'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
     check('secondSupportConfirmed','Potwierdzam, że nakładanie ściany i wieńca jest rzeczywistym drugim oparciem B w tym kierunku'),
     select('leffMode','Źródło l_eff',[['auto','Automatycznie wg EC2'],['manual','Ręcznie']]),
@@ -192,6 +196,7 @@
     const limitConfirm=$('sgu-llim-confirm'); if(limitConfirm) limitConfirm.checked=s.limitConfirmed===true;
     for(let i=0;i<3;i++){set('sgu-q'+(i+1),s.actions?.[i]?.qk);set('sgu-psi'+(i+1),s.actions?.[i]?.psi2);}
     syncBearing2Mode();
+    syncLegacyOtherSupport();
   }
   const optionalNumber = id => { const value=$(id)?.value?.trim(); return value ? Number(value) : null; };
   function readSgu() {
@@ -605,6 +610,7 @@
     }
     invalidate();
     syncBearing2Mode();
+    syncLegacyOtherSupport();
   });
   $('interactive-diagram').addEventListener('click', event => {
     const callout = event.target.closest('[data-fields]');

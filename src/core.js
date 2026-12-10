@@ -510,6 +510,8 @@
     const appliedBearing2 = bearing2Mode === 'auto-overlap' ? derivedBearing2 : raw.bearing2;
     const supportBearingStatus = supportOverlap === null || supportOverlap <= 0 || !known(appliedBearing2) ? (supportOverlap === 0 ? FAIL : REVIEW) :
       Math.abs(appliedBearing2 - supportOverlap) <= 1e-10 * Math.max(1, Math.abs(supportOverlap)) ? PASS : FAIL;
+    const legacyOtherSupportStatus = !known(raw.otherSupport) || !known(appliedBearing2) ? NA :
+      Math.abs(raw.otherSupport - appliedBearing2) <= 1e-10 * Math.max(1, Math.abs(appliedBearing2)) ? NA : REVIEW;
     const autoSpanCandidate = raw.edges.includes('support') && raw.simple && supportBearingStatus === PASS && known(raw.ln) && known(raw.bearing1) && known(appliedBearing2)
       ? raw.ln + Math.min(raw.h/2,raw.bearing1/2) + Math.min(raw.h/2,appliedBearing2/2) : null;
     // A contradictory real support geometry must not be silently used as t₂.
@@ -520,6 +522,13 @@
     const chord = chodor(raw);
     const common = recorder();
     let spanGeometry = REVIEW;
+    if (known(raw.otherSupport)) common.step('Legacyjne t₂ — pole zachowane, nieużywane',
+      'otherSupport ≟ t₂', n(raw.otherSupport)+' ≟ '+n(appliedBearing2), null, 'mm', 'Dane JSON v1 / kontrola spójności',
+      'Wartość legacy zachowana bez przypisania do geometrii t₂. Różnica wymaga sprawdzenia źródła; pola nie są utożsamiane.', {
+        status: legacyOtherSupportStatus,
+        conclusion: legacyOtherSupportStatus === REVIEW ? 'Legacyjne otherSupport różni się od przyjętego t₂; zweryfikuj dane. Pole legacy nie uczestniczy w obliczeniu.' :
+          'Pole legacy zachowano dla zgodności wstecznej; nie uczestniczy w obliczeniu.'
+      });
     if (p.edges.includes('support') && p.simple) {
       common.step('Tożsamość drugiego oparcia dla l_eff', 't₂ = b_overlap',
         supportOverlap === null ? 'brak potwierdzonej geometrii ściany i wieńca' : n(p.bearing2) + ' = ' + n(supportOverlap),
@@ -537,10 +546,10 @@
       if (p.leffMode === 'manual') {
         common.step('Ręczna rozpiętość efektywna', 'l_eff,applied = l_eff,user', n(p.leff), p.leff, 'mm', 'Dane użytkownika',
           autoSpan===null ? 'Automatyczne porównanie wymaga ln oraz dwóch rzeczywistych szerokości oparcia.' : 'Porównaj z wartością automatyczną '+n(autoSpan)+' mm.', {status:autoSpan===null?REVIEW:NA});
-        if (autoSpan !== null) spanGeometry = mergeStatus([supportBearingStatus, common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.')]);
+        if (autoSpan !== null) spanGeometry = mergeStatus([supportBearingStatus, legacyOtherSupportStatus, common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.')]);
         else if (supportBearingStatus === FAIL) spanGeometry = FAIL;
       } else {
-        spanGeometry = autoSpan === null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : supportBearingStatus;
+        spanGeometry = autoSpan === null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : mergeStatus([supportBearingStatus, legacyOtherSupportStatus]);
       }
     } else if (p.leffMode === 'auto') {
       common.step('Automatyczne l_eff nie ma zastosowania', 'l_eff wg §5.3.2.2 dla dwóch swobodnych podpór',
@@ -756,7 +765,7 @@
       ...(edge.id === 'support' ? [supportExtensionGeometryStatus] : [])
     ]) }));
     const status = mergeStatus([spanCapacityStatus, ...finalEdges.map(edge => edge.status)]);
-    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, edges: finalEdges, chodor: chord, status };
+    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus, edges: finalEdges, chodor: chord, status };
   }
 
   const SGUSources = {

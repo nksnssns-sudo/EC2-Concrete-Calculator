@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { calculate, calculateSgu, ecmFromClass, defaults, area, density, steelArea, PASS, FAIL, REVIEW } = require('../src/core');
+const { calculate, calculateSgu, ecmFromClass, defaults, area, density, steelArea, PASS, FAIL, REVIEW, NA } = require('../src/core');
 const fixture = require('../TEST_CASES.json');
 
 function close(actual, expected) {
@@ -489,6 +489,19 @@ test('confirmed overlap supplies readonly t2, while missing confirmation and inv
   p.bearing2Mode='auto-overlap'; p.secondSupportConfirmed=false; r=calculate(p); assert.equal(r.derivedBearing2,null); assert.equal(r.supportBearingStatus,REVIEW); assert.equal(r.autoSpan,null);
   p.secondSupportConfirmed=true; p.wallOffset=250; r=calculate(p); assert.equal(r.supportOverlap,0); assert.equal(r.supportBearingStatus,FAIL); assert.equal(r.autoSpan,null);
   p.wallOffset=null; r=calculate(p); assert.equal(r.supportOverlap,null); assert.equal(r.supportBearingStatus,REVIEW); assert.equal(r.autoSpan,null);
+});
+
+test('legacy otherSupport round-trips without being used as t2 and differing values surface for review',()=>{
+  const p=input({edges:['support'],simple:true,ln:3760,bearing1:240,bearing2:240,leffMode:'auto',ringWidth:240,wall:240,wallOffset:0,otherSupport:900});
+  const result=calculate(p);
+  assert.equal(result.input.otherSupport,900,'legacy value remains in exported calculation input');
+  assert.equal(result.input.bearing2,240,'legacy field is not silently assigned to t2');
+  assert.equal(result.autoSpan,4000,'t2 comes from the explicit current input and actual wall/ring overlap');
+  assert.equal(result.legacyOtherSupportStatus,REVIEW);
+  assert.equal(result.spanGeometry,REVIEW,'differing legacy value prevents a clean span status pending verification');
+  assert.match(result.common.find(entry=>entry.title.includes('Legacyjne t₂')).conclusion,/nie uczestniczy w obliczeniu/);
+  p.otherSupport=240;
+  assert.equal(calculate(p).legacyOtherSupportStatus,NA,'matching legacy value is retained but still not consumed');
 });
 
 test('right extension follows applied EC2 l_eff; free-edge extension stays a separate review assumption',()=>{
