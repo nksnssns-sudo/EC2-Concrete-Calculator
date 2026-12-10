@@ -9,6 +9,8 @@
   const nums = fields => fields.map(([key,label]) => numberField(key,label));
   const controls = [];
   const autoDisplays = new Map();
+  const manualToggles = new Map();
+  let lGeomManualToggle = null;
   let result = null, reportWindow = null, previousDirection = defaults.direction;
   let extensionConfirmationFor = null;
   let directionData = { X: null, Y: null };
@@ -48,7 +50,33 @@
   function syncGeometricLength() {
     const span = controls.find(item => item.key === 'ln')?.control;
     const geometric = controls.find(item => item.key === 'lGeom')?.control;
-    if (span && geometric) geometric.value = span.value;
+    if (span && geometric && !lGeomManualToggle?.checked) geometric.value = span.value;
+  }
+  function addManualToggle(modeKey, manualValue, automaticValue, label) {
+    const source = controls.find(item => item.key === modeKey);
+    if (!source) return;
+    const row = document.createElement('label');
+    row.className = 'manual-override';
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.id = modeKey.replace(/[^a-zA-Z0-9]+/g,'-')+'-manual';
+    toggle.checked = source.control.value === manualValue;
+    row.append(toggle, document.createTextNode(label));
+    source.control.closest('label').hidden = true;
+    source.control.closest('label').after(row);
+    manualToggles.set(modeKey,{toggle,source,manualValue,automaticValue});
+    toggle.addEventListener('change',()=>{
+      source.control.value = toggle.checked ? manualValue : automaticValue;
+      source.control.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  }
+  function syncManualToggles() {
+    for (const {toggle,source,manualValue} of manualToggles.values()) toggle.checked = source.control.value === manualValue;
+    const geometric = controls.find(item => item.key === 'lGeom')?.control;
+    if (geometric) {
+      geometric.readOnly = !lGeomManualToggle?.checked;
+      geometric.classList.toggle('auto-calculated',!lGeomManualToggle?.checked);
+    }
   }
   function syncLeffMode() {
     const automatic = controls.find(item => item.key === 'leffMode')?.control.value === 'auto';
@@ -186,6 +214,21 @@
   addAutoDisplay('extension','Zasięg zakotwienia B wyznaczony automatycznie (0,2·l_eff) [mm]');
   addAutoDisplay('top.axis','Górna warstwa zbrojenia · automatyczna oś od najbliższego lica [mm]');
   addAutoDisplay('bottom.axis','Dolna warstwa zbrojenia · automatyczna oś od najbliższego lica [mm]');
+  addManualToggle('bearing2Mode','manual','auto-overlap','Wprowadź szerokość drugiego oparcia t₂ ręcznie');
+  addManualToggle('leffMode','manual','auto','Wprowadź rozpiętość efektywną l_eff ręcznie');
+  addManualToggle('extensionMode','manual','proposal','Wprowadź zasięg zakotwienia B ręcznie');
+  addManualToggle('top.axisMode','manual','auto','Wprowadź oś górnej warstwy zbrojenia ręcznie');
+  addManualToggle('bottom.axisMode','manual','auto','Wprowadź oś dolnej warstwy zbrojenia ręcznie');
+  {
+    const geometric = controls.find(item => item.key === 'lGeom');
+    if (geometric) {
+      const row=document.createElement('label'); row.className='manual-override';
+      const toggle=document.createElement('input'); toggle.type='checkbox'; toggle.id='lGeom-manual';
+      row.append(toggle,document.createTextNode('Wprowadź l_geom ręcznie'));
+      geometric.control.closest('label').after(row); lGeomManualToggle=toggle;
+      toggle.addEventListener('change',()=>{ geometric.control.readOnly=!toggle.checked; geometric.control.classList.toggle('auto-calculated',!toggle.checked); syncInteractive(); });
+    }
+  }
   const autoFieldLegend=document.createElement('p');
   autoFieldLegend.className='auto-field-legend';
   autoFieldLegend.textContent='Zielone pola pokazują wartości wyznaczane automatycznie lub stałe programu; brak danych wymaga uzupełnienia wejść.';
@@ -300,6 +343,7 @@
     syncBearing2Mode();
     syncLegacyOtherSupport();
     syncGeometricLength();
+    syncManualToggles();
     syncLeffMode();
     syncExtensionMode();
     syncAxisModes();
