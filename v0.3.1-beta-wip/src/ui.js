@@ -74,7 +74,11 @@
       if (type === 'select') for (const [value,name] of opts) control.add(new Option(name,value));
       else control.type = type === 'list' ? 'text' : type;
       if (type === 'number') control.step = 'any';
-      if (key === 'b') { control.readOnly = true; control.setAttribute('aria-readonly','true'); control.classList.add('auto-calculated'); }
+      if (key === 'b' || key === 'otherSupport') {
+        control.readOnly = true;
+        control.setAttribute('aria-readonly','true');
+        control.classList.add('auto-calculated');
+      }
       row.className = [type === 'checkbox' ? 'check' : '',numbered?'numbered-field':''].filter(Boolean).join(' ');
       let caption=label;
       if(numbered) {
