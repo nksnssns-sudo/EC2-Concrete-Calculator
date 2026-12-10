@@ -546,6 +546,17 @@
         status:known(value)?PASS:REVIEW,unit:'mm'};
       withAxes[key]={...raw[key],axisMode:source,axis:value};
     }
+    const barGeometry = {};
+    for (const [key,symbol] of [['top','g'],['bottom','d']]) {
+      const bar=withAxes[key], y=axes[key].value;
+      const d=known(raw.h)&&known(y)?raw.h-y:null;
+      const As=known(bar.phi)&&bar.phi>0&&known(bar.spacing)&&bar.spacing>0?steelArea(bar):null;
+      barGeometry[key]={axis:axes[key],d:{value:d,formula:'d_'+symbol+' = h − y_'+symbol,
+        substitution:n(raw.h)+' − '+n(y)+' = '+n(d),status:known(d)?PASS:REVIEW,unit:'mm'},
+        steelArea:{value:As,formula:'A_s,'+symbol+' = πφ_'+symbol+'²/4 · 1000/s_'+symbol,
+          substitution:'π × '+n(bar.phi)+'²/4 × 1000/'+n(bar.spacing)+' = '+n(As),
+          status:known(As)?PASS:REVIEW,unit:'mm²/m'}};
+    }
     const p = { ...raw, bearing2Mode, bearing2: appliedBearing2, leffMode, leff: appliedSpan, extensionMode,
       extension: adoptedExtension, extensionProposal, extensionRequired, extensionConfirmed, top:withAxes.top, bottom:withAxes.bottom };
     const chord = chodor(raw);
@@ -555,6 +566,12 @@
       axes[key].formula,axes[key].substitution,axes[key].value,'mm','Geometria zbrojenia',
       axes[key].source==='auto'?'Oś automatyczna od lica najbliższej powierzchni. Ø strzemion nie jest dodawana do osi pręta.':'Oś rzeczywista podana ręcznie; zachowuje wartość niezależnie od c_nom i średnicy.',
       {status:axes[key].status,conclusion:axes[key].status===PASS?(axes[key].source==='auto'?'Oś wyznaczono automatycznie.':'Użyto rzeczywistej osi ręcznej.'):'Brak ręcznej osi; wynik zależny od niej pozostaje DO SPRAWDZENIA.'});
+    for(const [key,name] of [['top','górnego'],['bottom','dolnego']]) {
+      common.step('Wysokość użyteczna d '+name,barGeometry[key].d.formula,barGeometry[key].d.substitution,
+        barGeometry[key].d.value,'mm','Geometria zbrojenia','Wartość wyznaczona z grubości płyty i osi pręta z kanonicznego wyniku geometrii.',{status:barGeometry[key].d.status});
+      common.step('Pole stali A_s '+name,barGeometry[key].steelArea.formula,barGeometry[key].steelArea.substitution,
+        barGeometry[key].steelArea.value,'mm²/m','Geometria zbrojenia','Pole prętów w paśmie 1000 mm, wyznaczone z rzeczywistych φ i s.',{status:barGeometry[key].steelArea.status});
+    }
     if (known(raw.otherSupport)) common.step('Legacyjne t₂ — pole zachowane, nieużywane',
       'otherSupport ≟ t₂', n(raw.otherSupport)+' ≟ '+n(appliedBearing2), null, 'mm', 'Dane JSON v1 / kontrola spójności',
       'Wartość legacy zachowana bez przypisania do geometrii t₂. Różnica wymaga sprawdzenia źródła; pola nie są utożsamiane.', {
@@ -598,16 +615,16 @@
           extensionConfirmed ? 'Użytkownik potwierdził przyjęcie propozycji; nie potwierdza to rzeczywistego wykonania.' : 'Potwierdź propozycję, aby użyć jej jako przyjętego wymiaru.'
       });
     const m = materials(p, common);
-    const depth = bar => known(bar.axis) ? p.h - bar.axis : null;
-    const dBottom = depth(p.bottom);
-    const spanAs = steelArea(p.bottom);
+    const dBottom = barGeometry.bottom.d.value;
+    const spanAs = barGeometry.bottom.steelArea.value;
     for (const [label, bar] of [['górne', p.top], ['dolne', p.bottom]]) {
-      common.step('Zbrojenie ' + label + ' podstawowe w przęśle', 'A_s = (1000/s) πφ²/4',
-        '1000/' + n(bar.spacing) + ' × π × ' + n(bar.phi) + '²/4', steelArea(bar), 'mm²/m', 'Geometria prętów',
+      const key=label==='górne'?'top':'bottom', steel=barGeometry[key].steelArea;
+      common.step('Zbrojenie ' + label + ' podstawowe w przęśle', steel.formula,
+        steel.substitution, steel.value, 'mm²/m', 'Geometria prętów',
         'φ i s [mm]. Dane przęsła niezależne od obecności pręta przy krawędzi.');
     }
     common.step('Wysokość użyteczna przęsła · zbrojenie dolne', 'd = h − y_d',
-      n(p.h) + ' − ' + (p.bottom.axis === null ? '(' + n(p.cover) + ' + ' + n(p.bottom.phi) + '/2)' : n(p.bottom.axis)),
+      barGeometry.bottom.d.substitution,
       dBottom, 'mm', ec('6.1'), 'y_d — oś od dolnego lica. Przy braku osi założono pręt bezpośrednio przy otulinie.');
     const span = bending(p, m, dBottom, spanAs, false, common);
     const Mref = p.mode === 'resistance' ? (p.reference && span ? span.result : null) : p.Mspan === null ? null : p.Mspan * 1e6;
@@ -679,7 +696,7 @@
             moment = r.step('Miary momentu dla zbrojenia górnego', 'M_g = max(M_g,Ed; M_g,ref)',
               'max(' + [actual, partial].filter(known).map(n).join('; ') + ')', Math.max(actual ?? 0, partial ?? 0),
               'N·mm/m', ec('6.1 i 9.3.1.2(2)'), 'M_g,Ed = max(0; −M_Ed,podp); dodatni moment wymaga osobnego sprawdzenia dołu. Brakująca składowa nie uczestniczy w maksimum.');
-            const d = p.dTop ?? depth(bar);
+            const d = p.dTop ?? barGeometry[bar===p.top?'top':'bottom'].d.value;
             inverse = bending(p, m, d, moment, true, r);
             if (moment > 0) {
               const dMin = p.dMin ?? d;
@@ -809,7 +826,7 @@
       ...(edge.id === 'support' ? [supportExtensionProposalGeometryStatus, supportExtensionGeometryStatus] : [])
     ]) }));
     const status = mergeStatus([spanCapacityStatus, ...finalEdges.map(edge => edge.status)]);
-    return { input: p, materials: m, common: common.entries, axes, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus,
+    return { input: p, materials: m, common: common.entries, axes, barGeometry, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus,
       supportExtension: { required: extensionRequired, proposal: extensionProposal, adopted: adoptedExtension, mode: extensionMode, confirmed: extensionConfirmed,
         available: p.lGeom, proposalGeometryStatus: supportExtensionProposalGeometryStatus, adoptedGeometryStatus: supportExtensionGeometryStatus },
       edges: finalEdges, chodor: chord, status };

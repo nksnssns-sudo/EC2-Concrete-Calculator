@@ -509,6 +509,24 @@ test('core owns automatic closest-layer axes and preserves manual axes independe
   assert.equal(r.axes.top.value,null); assert.equal(r.axes.top.status,REVIEW,'missing manual axis remains REVIEW instead of being replaced by auto');
 });
 
+test('core exposes canonical effective depths and steel areas for top and bottom layers',()=>{
+  const p=input({h:160,cover:25,top:{phi:8,spacing:400,axis:null,present:true},bottom:{phi:12,spacing:200,axis:null,present:true}});
+  let r=calculate(p);
+  assert.equal(r.barGeometry.top.d.value,131); assert.equal(r.barGeometry.bottom.d.value,129);
+  close(r.barGeometry.top.steelArea.value,125.66370614359172);
+  close(r.barGeometry.bottom.steelArea.value,565.4866776461628);
+  assert.equal(r.dBottom,r.barGeometry.bottom.d.value); assert.equal(r.spanAs,r.barGeometry.bottom.steelArea.value);
+  assert.match(r.barGeometry.top.d.formula,/d_g = h − y_g/);
+  assert.match(r.barGeometry.bottom.steelArea.substitution,/12.*200/);
+  p.h=240; r=calculate(p);
+  assert.equal(r.barGeometry.top.d.value,211); assert.equal(r.barGeometry.bottom.d.value,209);
+  close(r.barGeometry.top.steelArea.value,125.66370614359172);
+  p.bottom.spacing=100; r=calculate(p);
+  close(r.barGeometry.bottom.steelArea.value,1130.9733552923256);
+  p.top.spacing=null; r=calculate(p);
+  assert.ok(r.errors.some(error=>error.includes('top')),'missing bar spacing invalidates the calculation instead of displaying a stale steel area');
+});
+
 test('legacy otherSupport round-trips without being used as t2 and differing values surface for review',()=>{
   const p=input({edges:['support'],simple:true,ln:3760,bearing1:240,bearing2:240,leffMode:'auto',ringWidth:240,wall:240,wallOffset:0,otherSupport:900});
   const result=calculate(p);

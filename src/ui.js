@@ -348,12 +348,17 @@
     if (!host.querySelector('svg')) host.innerHTML = EC2Template;
     const svg = host.querySelector('svg');
     const putText = (id, value) => { const node = svg.querySelector('#'+id+' text'); if (node) node.textContent = value; };
+    const resultNumber = value => Number.isFinite(value) ? new Intl.NumberFormat('pl-PL',{maximumFractionDigits:3,useGrouping:false}).format(value) : 'brak danych';
     putText('ring-field-1', 'b_w = '+valueText(input.ringWidth)+' mm');
     putText('ring-field-2', 'h_w = '+valueText(input.ringHeight)+' mm');
     putText('top-field-1', 'Ø'+valueText(input.top.phi)+' / '+valueText(input.top.spacing)+' mm');
     putText('top-field-2', calculated?.axes?.top ? calculated.axes.top.formula+' = '+calculated.axes.top.substitution+' mm' : 'y_g = brak danych');
+    putText('top-field-3', calculated?.barGeometry?.top ? calculated.barGeometry.top.d.formula+' = '+calculated.barGeometry.top.d.substitution+' mm' : 'd_g = brak danych');
+    putText('top-field-4', calculated?.barGeometry?.top ? 'A_s,g = π×'+valueText(input.top.phi)+'²/4×1000/'+valueText(input.top.spacing)+' = '+resultNumber(calculated.barGeometry.top.steelArea.value)+' mm²/m' : 'A_s,g = brak danych');
     putText('bottom-field-1', 'Ø'+valueText(input.bottom.phi)+' / '+valueText(input.bottom.spacing)+' mm');
     putText('bottom-field-2', calculated?.axes?.bottom ? calculated.axes.bottom.formula+' = '+calculated.axes.bottom.substitution+' mm' : 'y_d = brak danych');
+    putText('bottom-field-3', calculated?.barGeometry?.bottom ? calculated.barGeometry.bottom.d.formula+' = '+calculated.barGeometry.bottom.d.substitution+' mm' : 'd_d = brak danych');
+    putText('bottom-field-4', calculated?.barGeometry?.bottom ? 'A_s,d = π×'+valueText(input.bottom.phi)+'²/4×1000/'+valueText(input.bottom.spacing)+' = '+resultNumber(calculated.barGeometry.bottom.steelArea.value)+' mm²/m' : 'A_s,d = brak danych');
     for(const key of ['top','bottom']) {
       const source=calculated?.axes?.[key]?.source;
       const fields=source==='manual'?key+'.phi '+key+'.spacing '+key+'.axis':key+'.phi '+key+'.spacing';

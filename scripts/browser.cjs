@@ -72,9 +72,14 @@ async function run() {
     await importData({...structuredClone(fixture),dTop:null,dMin:null,zBottom:null});
     assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'auto','legacy null axis defaults to automatic derivation');
     assert.match(await page.locator('#top-field-2').textContent(),/y_g.*29 mm/);
+    assert.match(await page.locator('#top-field-3').textContent(),/d_g.*211 mm/);
+    assert.match(await page.locator('#bottom-field-3').textContent(),/d_d.*209 mm/);
+    assert.match(await page.locator('#top-field-4').textContent(),/125,664.*mm²\/m/);
+    assert.match(await page.locator('#bottom-field-4').textContent(),/565,487.*mm²\/m/);
     await page.getByLabel('Otulina nominalna c_nom [mm]').fill('30');
     await page.getByLabel('Otulina nominalna c_nom [mm]').dispatchEvent('input');
     assert.match(await page.locator('#top-field-2').textContent(),/34 mm/,'auto axis updates on cover edit');
+    assert.match(await page.locator('#top-field-3').textContent(),/206 mm/,'effective depth follows the auto axis');
     await page.getByLabel('Góra · źródło osi').selectOption('manual');
     const topAxisInput=page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]');
     assert.equal(await topAxisInput.evaluate(el=>el.closest('label').hidden),false);
