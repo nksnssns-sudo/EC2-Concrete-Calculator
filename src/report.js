@@ -41,7 +41,7 @@
       (result.input.mode === 'resistance' ? 'M_ref' : 'M_Ed,max') + ' <strong>' + n(result.Mref === null ? null : result.Mref / 1e6) +
       ' kN·m/m</strong></p><div class="table-scroll"><table><thead><tr><th>Węzeł / warstwa</th><th>A_s ułożone / wymagane [mm²/m]</th>' +
       '<th>Pręt dodatkowy / krok [mm]</th><th>Rozstaw wynikowy [mm]</th><th>l_bd [mm]</th><th>Status warstwy</th></tr></thead><tbody>' +
-      rows + '</tbody></table></div>' + (result.reverseLoad ? '<section><h3>Od zbrojenia (odwrotnie) · '+esc(result.reverseLoad.status)+'</h3><p>M_Rd = '+n(result.reverseLoad.mRd)+' kN·m/m; p_Ed,lim = '+n(result.reverseLoad.pEdLim)+' kN/m²; q_k,lim = '+n(result.reverseLoad.qkLim)+' kN/m²; p_qp = '+n(result.reverseLoad.pqp)+' kN/m².</p></section>' : '') + (result.sgu ? '<section><h3>SGU — wstępna ocena ugięcia</h3><p><strong>'+esc(result.sgu.scope)+' · '+esc(result.sgu.status)+'</strong></p><p>w_I = '+n(result.sgu.w)+' mm; w_lim,250 = '+n(result.sgu.w250)+' mm; L_eq = '+n(result.sgu.length)+' mm. Etap B: '+esc(result.sgu.stageB)+'.</p></section>' : '') + result.edges.map(edge => '<p><strong>' +
+      rows + '</tbody></table></div>' + (result.reverseLoad ? '<section><h3>Od zbrojenia (odwrotnie) · '+esc(result.reverseLoad.status)+'</h3><p>M_Rd = '+n(result.reverseLoad.mRd)+' kN·m/m; p_Ed,lim = '+n(result.reverseLoad.pEdLim)+' kN/m²; q_k,lim = '+n(result.reverseLoad.qkLim)+' kN/m²; p_qp = '+n(result.reverseLoad.pqp)+' kN/m².</p></section>' : '') + (result.sgu ? '<section><h3>SGU — wstępna ocena ugięcia</h3><p><strong>'+esc(result.sgu.scope)+' · '+esc(result.sgu.status)+'</strong></p><p>w_I = '+n(result.sgu.w)+' mm; w_lim,250 = '+n(result.sgu.w250)+' mm; L_eq = '+n(result.sgu.length)+' mm. Etap B: '+esc(result.sgu.stageB)+'.</p></section>' : '') + (result.stageB ? '<section><h3>Stage B — ugięcie według EC2 §7.4 · '+esc(result.stageB.status)+'</h3><p>w_mech = '+n(result.stageB.deflection?.mechanical)+' mm; w_sk = '+n(result.stageB.deflection?.shrinkage)+' mm; w_total = '+n(result.stageB.deflection?.total)+' mm.</p></section>' : '') + result.edges.map(edge => '<p><strong>' +
         title(edge) + ' · ' + edge.status + '</strong></p>').join('');
   }
 
@@ -72,6 +72,7 @@
       '<li><a href="#r2">2 Podstawa normowa i założenia</a>'+tocLinks(result.common,'2')+'</li>',
       ...(result.reverseLoad ? ['<li><a href="#r2r">2r Granica obciążenia od zbrojenia</a><ul>'+tocLinks(result.reverseLoad.operations,'2r')+'</ul></li>'] : []),
       ...(result.sgu ? ['<li><a href="#rsgu">SGU — wstępna ocena ugięcia</a><ul>'+tocLinks(result.sgu.operations,'sgu')+'</ul></li>'] : []),
+      ...(result.stageB ? ['<li><a href="#rstageb">Stage B — ugięcie EC2 §7.4</a><ul>'+tocLinks(result.stageB.operations||[],'stageb')+'</ul></li>'] : []),
       ...[...result.edges].sort((a,b)=>a.id.localeCompare(b.id)).map(tocEdge),
       '<li><a href="#r5">5 Zestawienie wyników</a></li>',
       '<li><a href="#r6">6 Wnioski</a></li>',
@@ -89,6 +90,7 @@
         (result.reverseLoad.errors?.length ? '<p><strong>Braki i ograniczenia danych:</strong> '+esc(result.reverseLoad.errors.join(' '))+'</p>' : '')+
         '<ul>'+ (result.reverseLoad.limitations||[]).map(note=>'<li>'+esc(note)+'</li>').join('') +'</ul>') : '') +
       (result.sgu ? '<section id="rsgu"><h2>SGU — wstępna ocena ugięcia płyty · '+esc(result.sgu.status)+'</h2>'+operations(result.sgu.operations,'sgu')+'<ul>'+result.sgu.notes.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul></section>' : '') +
+      (result.stageB ? '<section id="rstageb"><h2>Stage B — ugięcie według EN 1992-1-1:2004, §7.4 · '+esc(result.stageB.status)+'</h2><p>w_mech = '+n(result.stageB.deflection?.mechanical)+' mm; w_sk = '+n(result.stageB.deflection?.shrinkage)+' mm; w_total = '+n(result.stageB.deflection?.total)+' mm.</p>'+operations(result.stageB.operations||[],'stageb')+'<ul>'+[...(result.stageB.errors||[]),...(result.stageB.limitations||[])].map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul></section>' : '') +
       edgeSections + section('5',summary(result) + svg(result)) +
       section('6','<p><strong>Wynik całościowy: '+esc(result.status)+'</strong></p>'+result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
         '<p>Wyniki odnoszą się do wskazanych lokalnych modeli. Przed zastosowaniem sprawdź obciążenia, SGU, ścinanie, skręcanie i detal na podstawie projektu.</p>') +

@@ -15,7 +15,7 @@ async function run() {
     try { await fs.access(candidate); executablePath=candidate; break; } catch {}
   }
   const browser = await chromium.launch({...(executablePath?{executablePath}:{}),args:['--no-sandbox']});
-  const files = ['/index.html','/style.css','/src/core.js','/src/reverse-load.js','/src/drawing.js','/src/report.js','/src/template.js','/src/ui.js'];
+  const files = ['/index.html','/style.css','/src/core.js','/src/reverse-load.js','/src/deflection.js','/src/deflection-adapter.js','/src/drawing.js','/src/report.js','/src/template.js','/src/ui.js'];
   const server = http.createServer(async (req,res) => {
     if (!files.includes(req.url)) { res.writeHead(404).end(); return; }
     const ext = path.extname(req.url);
@@ -311,10 +311,21 @@ async function run() {
     assert.match(await page.locator('#reverse-load-result').innerText(),/q_k,lim = 10,674/);
     assert.match(await page.locator('#reverse-load-result').innerText(),/p_qp = 9,702/);
     assert.match(await page.locator('#sgu-result').innerText(),/p_qp = .*9[,.]702/,'reverse-load pqp feeds the existing SGU Stage-A calculation');
+    await page.locator('#fields details').filter({hasText:'SGU — ugięcie według Stage B'}).locator('summary').click();
+    await page.getByLabel('Włącz niezależną ocenę ugięcia EC2 §7.4').check();
+    await page.getByLabel('Potwierdzono jednokierunkowy pas, podpory i model obciążenia').check();
+    await page.getByLabel('Czas działania obciążenia').selectOption('long-term');
+    await page.getByLabel('ε_cs — odkształcenie skurczowe').fill('-0.0003');
+    await page.getByLabel('Źródło ε_cs').fill('dane projektu testowego');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#stageb-result').innerText(),/Stage B/);
     await page.locator('#details').click();
     assert.match(await popup.locator('main').innerText(),/Granica obciążenia od zbrojenia/);
     assert.match(await popup.locator('main').innerText(),/q_k,lim/);
     assert.ok(await popup.locator('#r7 a[href="#r2r.4"]').count()>0,'reverse-load report operations have nested clickable links');
+    assert.ok(await popup.locator('#r7 a[href="#rstageb"]').count()>0,'Stage-B section is available from the report contents');
+    assert.ok(await popup.locator('#r7 a[href^="#rstageb."]').count()>0,
+      'Stage-B calculation operations have nested clickable links: '+await popup.locator('#rstageb').innerText());
     const reverseHtml=(await downloaded('html')).toString();
     assert.match(reverseHtml,/p_Ed,lim = 8 m_Rd \/ l_eff²/);
     assert.match(reverseHtml,/Granica obciążenia od zbrojenia/);
@@ -336,6 +347,7 @@ async function run() {
       const offline=await context.newPage();
       const external=[]; offline.on('request',request=>{if(!request.url().startsWith(offlineOrigin+'/')&&!request.url().startsWith('data:'))external.push(request.url());});
       await offline.goto(offlineOrigin+'/index.html');
+      assert.equal(await offline.evaluate(()=>typeof globalThis.EC2Deflection?.calculateDeflection),'function','offline bundle exposes Stage-B engine');
       assert.equal(await offline.locator('#interactive-diagram svg').count(),1,'ZIP launches from its local bundle');
       await offline.getByRole('button',{name:'Oblicz',exact:true}).click();
       assert.equal(await offline.locator('#results').isVisible(),true);

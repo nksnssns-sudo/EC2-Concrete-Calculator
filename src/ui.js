@@ -66,13 +66,27 @@
     select('reverseLoad.mode','Tryb główny SGU',[
       ['reverse','Od zbrojenia (odwrotnie)'],['known','Znane obciążenia (wstępny SGU)']
     ]),
-    select('reverseLoad.zone','Strefa zbrojenia do MRd',[
+    select('reverseLoad.zone','Strefa zbrojenia do MRd / SGU',[
       ['','Wybierz strefę'],['span','Przęsło'],['support','Podpora']
     ]),
     select('reverseLoad.loadModel','Model obciążenia',[
       ['','Wybierz model'],['uniform','Równomierne powierzchniowe'],['other','Inny / niepotwierdzony']
     ])
   ],true);
+  group('SGU — ugięcie według Stage B',[
+    check('stageB.enabled','Włącz niezależną ocenę ugięcia EC2 §7.4'),
+    check('stageB.confirmed','Potwierdzono jednokierunkowy pas, podpory i model obciążenia'),
+    select('stageB.duration','Czas działania obciążenia',[['','Wybierz'],['short-term','Krótkotrwałe'],['long-term','Długotrwałe']]),
+    ...nums([['stageB.shrinkage.epsilonCs','ε_cs — odkształcenie skurczowe'],['stageB.history.incrementalPqp','Przyrost p_qp po montażu [kN/m²]'],
+      ['stageB.history.phi','φ dla przyrostu po montażu'],['stageB.history.epsilonCs','ε_cs dla przyrostu po montażu'],
+      ['stageB.slenderness.limitLoverD','Graniczne l_eff/d'],['stageB.slenderness.asRequired','A_s,req do kontroli smukłości [mm²/m]']]),
+    string('stageB.shrinkage.source','Źródło ε_cs'),
+    check('stageB.history.confirmed','Potwierdzono historię obciążenia po montażu'),
+    string('stageB.history.source','Źródło historii obciążenia'),
+    select('stageB.history.duration','Czas działania przyrostu',[['','Wybierz'],['short-term','Krótkotrwałe'],['long-term','Długotrwałe']]),
+    string('stageB.slenderness.annex','Załącznik / reguła smukłości'),
+    string('stageB.slenderness.source','Źródło granicy smukłości')
+  ]);
   group('Odwrócona kombinacja EN 1990 · wymagane jawne dane',[
     ...nums([['reverseLoad.gk','g_k [kN/m²]'],['reverseLoad.gsw','g_sw — ciężar własny [kN/m²]'],
       ['reverseLoad.gammaG','γ_G'],['reverseLoad.gammaQ','γ_Q'],['reverseLoad.psi2','ψ₂ dla oddziaływania wiodącego']]),
@@ -229,6 +243,16 @@
     ];
     if(reverse.errors?.length) lines.push('Kontrole / błędy: '+reverse.errors.join(' '));
     lines.push(...(reverse.limitations||[]));
+    node.textContent=lines.join('\n');
+  }
+  function renderStageB(stage) {
+    const node=$('stageb-result'); if(!node)return;
+    if(!stage) { node.textContent=''; return; }
+    const d=stage.deflection||{};
+    const lines=['Stage B · '+stage.status,
+      'w_mech = '+valueText(d.mechanical)+' mm; w_sk = '+valueText(d.shrinkage)+' mm; w_total = '+valueText(d.total)+' mm.',
+      'L/250: '+valueText(stage.limits?.l250?.status)+'; L/500 po montażu: '+valueText(stage.limits?.l500Increment?.status)+'; smukłość: '+valueText(stage.slenderness?.status)+'.'];
+    lines.push(...(stage.errors||[]),...(stage.limitations||[]));
     node.textContent=lines.join('\n');
   }
   function renderInteractive(input = read(), calculated = null) {
@@ -542,6 +566,7 @@
     $('results').hidden = true;
     renderReverseLoad(null);
     const sguResult=$('sgu-result'); if(sguResult) sguResult.textContent='Dane zmienione. Oblicz ponownie, aby wyświetlić wynik wstępny.';
+    renderStageB(null);
     $('message').textContent = 'Dane zmienione. Oblicz ponownie.';
     syncInteractive();
     refreshReport();
@@ -602,12 +627,14 @@
         result.sgu=EC2.calculateSgu(result.input,input.sgu);
         renderReverseLoad(null);
       }
+      result.stageB=EC2DeflectionAdapter.calculateStageB(result,result.sgu,input.stageB,result.reverseLoad);
       $('message').textContent = 'Obliczenia zaktualizowane.';
       $('summary').innerHTML = EC2Report.summary(result);
       $('drawing').innerHTML = EC2Drawing.svg(result);
       renderInteractive(read(), result);
       setDiagramExports(true);
       renderSgu(result.sgu);
+      renderStageB(result.stageB);
       $('results').hidden = false;
     }
     refreshReport();
@@ -679,6 +706,11 @@
         wrap('SGU — wstępna ocena ugięcia · '+current.sgu.status);
         addEntries(current.sgu.operations);
         current.sgu.notes.forEach(wrap);
+      }
+      if(current.stageB) {
+        wrap('Stage B — ugięcie wg EN 1992-1-1:2004, §7.4 · '+current.stageB.status);
+        addEntries(current.stageB.operations||[]);
+        [...(current.stageB.errors||[]),...(current.stageB.limitations||[])].forEach(wrap);
       }
       for (const edge of current.edges) {
         wrap(EC2Drawing.title(edge)+' · '+edge.status);

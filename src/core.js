@@ -14,6 +14,12 @@
       gkIncludesSelfWeight: null, gsw: null, gammaG: null, gammaQ: null,
       psi2: null, combination: '', nationalAnnex: ''
     },
+    stageB: {
+      enabled: false, confirmed: false, duration: '',
+      shrinkage: { epsilonCs: null, source: '' },
+      history: { confirmed: false, source: '', incrementalPqp: null, phi: null, duration: '', epsilonCs: null },
+      slenderness: { limitLoverD: null, annex: '', source: '', asRequired: null }
+    },
     h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: 0, stirrupDiameter: null, cover: 25, ln: null, leff: null, leffMode: 'auto', bearing1: null, bearing2: null, otherSupport: null,
     lx: null, ly: null, plateWork: 'perimeter', lGeom: null, freeLd: null, freeExtension: null,
     fck: 25, fctm: 2.6, fctk: 1.8, fyk: 500, Es: 200000, gc: 1.5, gs: 1.15, acc: 1, act: 1,
