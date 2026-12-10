@@ -24,6 +24,8 @@ Read these files in order:
 Candidate deltas live beside the baseline map and never overwrite it. The first
 such record is `CANDIDATE_27836AD.md`; it distinguishes observed candidate
 paths, reused unit evidence and deferred browser evidence from final acceptance.
+`CANDIDATE_764AE13.md` records the subsequently audited final geometry-output
+delta and its exact-SHA CI/archive evidence.
 
 Run `node --test review/dependencies/validate-dependency-map.test.cjs` from
 the repository root. This is deliberately not wired into CI yet. It validates
