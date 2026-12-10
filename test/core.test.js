@@ -518,6 +518,17 @@ test('automatic span does not use a conflicting real support geometry or inactiv
   assert.equal(result.edges[0].layers[1].force,null,'unconfirmed automatic span cannot feed UDL shear');
 });
 
+test('manual span propagates conflicting support geometry instead of treating it as review', () => {
+  const p=input({edges:['support'],simple:true,leffMode:'manual',leff:4000,ln:3760,bearing1:240,bearing2:250,
+    ringWidth:250,wall:250,wallOffset:200,udl:true,V:null});
+  const result=calculate(p);
+  assert.equal(result.supportBearingStatus,FAIL);
+  assert.equal(result.autoSpan,null);
+  assert.equal(result.spanGeometry,FAIL,'manual l_eff cannot hide contradictory support geometry');
+  assert.equal(result.edges[0].layers[1].force,null,'V_ref is not inferred from a manually entered l_eff with failed support geometry');
+  assert.equal(result.edges[0].status,FAIL,'the supported edge reports the failed geometry');
+});
+
 test('Chodor table interpolation is independent from every EC2 result; one-way and missing inputs are explicit',()=>{
   const {chodor}=require('../src/core');
   const example=chodor({plateWork:'perimeter',lx:6000,ly:4000});
