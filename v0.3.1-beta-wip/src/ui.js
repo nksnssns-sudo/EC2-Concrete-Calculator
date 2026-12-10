@@ -45,6 +45,11 @@
     const legacy = controls.find(item => item.key === 'otherSupport');
     if (legacy) legacy.control.closest('label').hidden = legacy.control.value.trim() === '';
   }
+  function syncGeometricLength() {
+    const span = controls.find(item => item.key === 'ln')?.control;
+    const geometric = controls.find(item => item.key === 'lGeom')?.control;
+    if (span && geometric) geometric.value = span.value;
+  }
   function syncLeffMode() {
     const automatic = controls.find(item => item.key === 'leffMode')?.control.value === 'auto';
     const manual = controls.find(item => item.key === 'leff');
@@ -74,7 +79,7 @@
       if (type === 'select') for (const [value,name] of opts) control.add(new Option(name,value));
       else control.type = type === 'list' ? 'text' : type;
       if (type === 'number') control.step = 'any';
-      if (key === 'b' || key === 'otherSupport') {
+      if (key === 'b' || key === 'otherSupport' || key === 'lGeom') {
         control.readOnly = true;
         control.setAttribute('aria-readonly','true');
         control.classList.add('auto-calculated');
@@ -152,7 +157,7 @@
   const geometryInputs=group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość płyty h [mm]'],['b','Szerokość obliczeniowa płyty b [mm]'],['cover','Otulina nominalna płyty c_nom [mm]'],
       ['ringWidth','Szerokość wieńca ringWidth [mm]'],['ringHeight','Wysokość wieńca ringHeight [mm]'],['wall','Szerokość ściany wall [mm]'],['wallOffset','Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]'],['stirrupDiameter','Średnica strzemion stirrupDiameter [mm]'],
-      ['bearing1','Szerokość pierwszego oparcia t₁ (ściana/wieniec) [mm]'],['bearing2','Szerokość drugiego oparcia t₂ (ściana/wieniec) [mm]'],['otherSupport','Legacy: szerokość drugiego oparcia dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle między podporami l_n [mm]'],['lGeom','Odległość geometryczna między wieńcem a prawą ścianą l_geom [mm]'],['leff','Ręczna rozpiętość efektywna między podporami l_eff [mm]'],['extension','Ręczny zasięg zakotwienia B od lica podpory [mm]'],['freeLd','Długość obliczeniowa przy krawędzi swobodnej l_d [mm]'],['freeExtension','Korekta długości zakotwienia przy krawędzi swobodnej l_s,free [mm]']]),
+      ['bearing1','Szerokość pierwszego oparcia t₁ (ściana/wieniec) [mm]'],['bearing2','Szerokość drugiego oparcia t₂ (ściana/wieniec) [mm]'],['otherSupport','Legacy: szerokość drugiego oparcia dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle między podporami l_n [mm]'],['lGeom','Odległość geometryczna l_geom = l_n (wyznaczana automatycznie) [mm]'],['leff','Ręczna rozpiętość efektywna między podporami l_eff [mm]'],['extension','Ręczny zasięg zakotwienia B od lica podpory [mm]'],['freeLd','Długość obliczeniowa przy krawędzi swobodnej l_d [mm]'],['freeExtension','Korekta długości zakotwienia przy krawędzi swobodnej l_s,free [mm]']]),
     select('bearing2Mode','Sposób wyznaczenia szerokości drugiego oparcia t₂',[['manual','Wartość ręczna'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
     check('secondSupportConfirmed','Potwierdzam, że nakładanie ściany i wieńca jest rzeczywistym drugim oparciem B w tym kierunku'),
     select('leffMode','Sposób wyznaczenia rozpiętości efektywnej l_eff',[['auto','Automatycznie wg EC2'],['manual','Wartość ręczna']]),
@@ -294,6 +299,7 @@
     for(let i=0;i<3;i++){set('sgu-q'+(i+1),s.actions?.[i]?.qk);set('sgu-psi'+(i+1),s.actions?.[i]?.psi2);}
     syncBearing2Mode();
     syncLegacyOtherSupport();
+    syncGeometricLength();
     syncLeffMode();
     syncExtensionMode();
     syncAxisModes();
@@ -715,6 +721,7 @@
   };
   const setDiagramExports = enabled => ['diagram-svg','diagram-png'].forEach(id => { $(id).disabled=!enabled; });
   const syncInteractive = () => {
+    syncGeometricLength();
     const input=read(), preview=calculate(input);
     renderInteractive(input,preview.errors ? null : preview);
     syncAutoDisplays(preview.errors ? null : preview);
