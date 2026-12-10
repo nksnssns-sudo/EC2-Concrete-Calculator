@@ -9,7 +9,8 @@
   const ec = clause => 'EN 1992-1-1:2004, ' + clause;
   const defaults = {
     edges: ['free', 'support'], mode: 'actions', annex: '', direction: 'X', concrete: 'C25/30', steel: 'B500',
-    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: null, stirrupDiameter: null, cover: 25, ln: null, leff: null, otherSupport: null,
+    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: 0, stirrupDiameter: null, cover: 25, ln: null, leff: null, leffMode: 'auto', bearing1: null, bearing2: null, otherSupport: null,
+    lx: null, ly: null, plateWork: 'perimeter', lGeom: null, freeExtension: null,
     fck: 25, fctm: 2.6, fctk: 1.8, fyk: 500, Es: 200000, gc: 1.5, gs: 1.15, acc: 1, act: 1,
     eta1: 1, alphas: [1, 1, 1, 1, 1], aggregate: 16, round: 10, unify: true,
     top: { phi: 8, spacing: 400, axis: null, present: true },
@@ -34,6 +35,8 @@
       new Set(p.edges).size === p.edges.length, 'Wybierz rodzaj krawędzi.');
     check(['actions', 'resistance'].includes(p.mode), 'Nieznany tryb obliczeń.');
     check(p.b === 1000, 'Obsługiwane jest pasmo b = 1000 mm.');
+    check(['one-way','perimeter','corners'].includes(p.plateWork ?? 'perimeter'), 'Wybierz prawidłowy schemat płyty.');
+    check(['auto','manual'].includes(p.leffMode ?? 'manual'), 'Tryb l_eff musi być automatyczny lub ręczny.');
     for (const key of ['h', 'cover', 'fck', 'fctm', 'fctk', 'fyk', 'Es', 'gc', 'gs', 'acc', 'act', 'round', 'aggregate']) {
       check(known(p[key]) && p[key] > 0, key + ' musi być dodatnie.');
     }
@@ -49,11 +52,11 @@
       'Sprawdź α wg tab. 8.2, w tym α₂α₃α₅ ≥ 0,7.');
     check(known(p.kA) && p.kA > 0 && p.kA <= 1, 'kA musi należeć do (0, 1].');
     check(p.kM === 0.25 || (p.kM === 0.15 && p.reduction), 'kM = 0,15 wymaga potwierdzenia dopuszczalności.');
-    for (const key of ['Mspan', 'FfreeTop', 'FfreeBottom', 'FsupportTop', 'FsupportBottom', 'spanArea', 'extension']) {
+    for (const key of ['Mspan', 'FfreeTop', 'FfreeBottom', 'FsupportTop', 'FsupportBottom', 'spanArea', 'extension', 'freeExtension']) {
       check(p[key] === null || (known(p[key]) && p[key] >= 0), key + ' musi być nieujemne lub puste.');
     }
     for (const key of ['Msupport', 'V', 'N', 'T']) check(p[key] === null || known(p[key]), 'Nieprawidłowe ' + key + '.');
-    for (const key of ['ln', 'leff', 'otherSupport', 'ringWidth', 'ringHeight', 'wall', 'dTop', 'dMin', 'zTop', 'zBottom', 'shift']) {
+    for (const key of ['ln', 'leff', 'bearing1', 'bearing2', 'otherSupport', 'ringWidth', 'ringHeight', 'wall', 'dTop', 'dMin', 'zTop', 'zBottom', 'shift', 'lx', 'ly', 'lGeom']) {
       check(p[key] === null || (known(p[key]) && p[key] > 0), key + ' musi być dodatnie lub puste.');
     }
     check(p.stirrupDiameter === null || (known(p.stirrupDiameter) && p.stirrupDiameter >= 0 && p.stirrupDiameter <= 40), 'Średnica strzemion musi wynosić 0–40 mm lub być pusta.');
@@ -458,21 +461,54 @@
 
   const mergeStatus = list => list.includes(FAIL) ? FAIL : list.includes(REVIEW) ? REVIEW : PASS;
 
+  const CHODOR = {
+    perimeter: [[1,.712],[1.5,.878],[2,.932],[2.5,.969],[3,.985],[3.5,.992],[4,.996],[4.5,.998],[5,.999],[100,1]],
+    corners: [[1,1.137],[1.1,1.197],[1.2,1.266],[1.3,1.341],[1.4,1.419],[1.5,1.503],[1.6,1.587],[1.7,1.676],[1.8,1.766],[1.9,1.856],[2,1.948]]
+  };
+  function chodor(input) {
+    if (input.plateWork === 'one-way') return { status: NA, leff: null, reason: 'Obliczenie Chodora nie dotyczy płyty jednokierunkowej.' };
+    if (!known(input.lx) || !known(input.ly) || input.lx <= 0 || input.ly <= 0) return { status: REVIEW, leff: null, reason: 'Brak lx lub ly; dane Chodora wymagają uzupełnienia.' };
+    const min = Math.min(input.lx,input.ly), ratio = Math.max(input.lx,input.ly)/min;
+    const table = input.plateWork === 'corners' ? CHODOR.corners : CHODOR.perimeter;
+    let s;
+    if (input.plateWork === 'corners' && ratio > 2) s = ratio;
+    else {
+      const bounded = input.plateWork === 'perimeter' ? Math.min(ratio,100) : Math.min(ratio,2);
+      let i = table.findIndex(([r]) => r >= bounded);
+      if (i <= 0) s = table[0][1];
+      else { const [r0,s0]=table[i-1],[r1,s1]=table[i]; s=s0+(s1-s0)*(bounded-r0)/(r1-r0); }
+    }
+    return { status: PASS, min, ratio, coefficient:s, leff:s*min, reason:'Interpolacja liniowa między wierszami tabeli Chodor; wartość informacyjna.' };
+  }
+
   function calculate(input) {
-    const p = input;
-    const errors = validation(p);
+    const raw = input;
+    const errors = validation(raw);
     if (errors.length) return { errors };
+    const autoSpan = raw.edges.includes('support') && raw.simple && known(raw.ln) && known(raw.bearing1) && known(raw.bearing2)
+      ? raw.ln + Math.min(raw.h/2,raw.bearing1/2) + Math.min(raw.h/2,raw.bearing2/2) : null;
+    const leffMode = raw.leffMode ?? 'manual';
+    const appliedSpan = leffMode === 'manual' ? raw.leff : autoSpan;
+    const p = { ...raw, leffMode, leff: appliedSpan };
+    const chord = chodor(raw);
     const common = recorder();
     let spanGeometry = REVIEW;
     if (p.edges.includes('support') && p.simple) {
-      const haveSupports = known(p.wall) && known(p.otherSupport);
-      const effective = haveSupports && known(p.ln) ? p.ln + Math.min(p.h, p.wall) / 2 + Math.min(p.h, p.otherSupport) / 2 : null;
-      common.step('Rozpiętość w schemacie swobodnie podpartym', 'l_eff,obl = l_n + min(h;t₁)/2 + min(h;t₂)/2',
-        n(p.ln) + ' + min(' + n(p.h) + '; ' + n(p.wall) + ')/2 + min(' + n(p.h) + '; ' + n(p.otherSupport) + ')/2',
-        effective, 'mm', ec('5.3.2.2 (5.8), rys. 5.4'),
-        't₁, t₂ — szerokości oparcia [mm]; wyłącznie dwa swobodne oparcia. Krawędź A nie jest podporą.');
-      spanGeometry = common.check('Zgodność przyjętej rozpiętości', 'l_eff', '=', 'l_eff,obl', p.leff, effective,
-        'mm', ec('5.3.2.2'), 'Rozpiętość jest zgodna z przyjętym układem dwóch podpór.');
+      common.step('Rozpiętość w schemacie swobodnie podpartym', 'l_eff = l_n + a₁ + a₂; aᵢ=min(h/2;tᵢ/2)',
+        n(p.ln) + ' + min(' + n(p.h/2) + '; ' + n(p.bearing1) + '/2) + min(' + n(p.h/2) + '; ' + n(p.bearing2) + '/2)',
+        autoSpan, 'mm', ec('5.3.2.2, rys. 5.4'),
+        'Wymaga dwóch rzeczywistych swobodnych podpór oraz jawnych szerokości t₁ i t₂. Wolna krawędź A nie jest podporą.', {status:autoSpan===null?REVIEW:PASS});
+      if (p.leffMode === 'manual') {
+        common.step('Ręczna rozpiętość efektywna', 'l_eff,applied = l_eff,user', n(p.leff), p.leff, 'mm', 'Dane użytkownika',
+          autoSpan===null ? 'Automatyczne porównanie wymaga ln oraz dwóch rzeczywistych szerokości oparcia.' : 'Porównaj z wartością automatyczną '+n(autoSpan)+' mm.', {status:autoSpan===null?REVIEW:NA});
+        if (autoSpan !== null) spanGeometry = common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.');
+      } else {
+        spanGeometry = autoSpan === null ? REVIEW : PASS;
+      }
+    } else if (p.leffMode === 'auto') {
+      common.step('Automatyczne l_eff nie ma zastosowania', 'l_eff wg §5.3.2.2 dla dwóch swobodnych podpór',
+        p.edges.includes('support') ? 'brak potwierdzonego prostego układu dwóch podpór' : 'brak krawędzi podpartej po dwóch stronach',
+        null, 'mm', ec('5.3.2.2'), 'Nie zastosowano wzoru poza właściwym przypadkiem; wybierz uzasadniony model lub jawny tryb ręczny.', {status:REVIEW});
     }
     const m = materials(p, common);
     const depth = bar => p.h - (bar.axis ?? p.cover + bar.phi / 2);
@@ -660,10 +696,21 @@
       return { id, layers, geometry: drawings.entries, checks: edgeChecks.entries, status: mergeStatus([REVIEW, ...(!free && p.simple ? [spanGeometry] : []), ...edgeChecks.entries.map(item => item.status).filter(Boolean), ...layers.map(layer => layer.status)]) };
     });
     const status = mergeStatus([spanCapacityStatus, ...edges.map(edge => edge.status)]);
-    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, edges, status };
+    const chodorLog = common.step('Chodor · rozpiętość równoważna informacyjna', 'l_eff,Ch = s · l_min',
+      chord.status === PASS ? n(chord.coefficient)+' × '+n(chord.min) : chord.reason, chord.leff, 'mm', 'Chodor-Projekt, tab. 1–2',
+      chord.reason+' l_eff,Ch nie wpływa na EC2, M/V/F, zbrojenie, zakotwienie, l_s ani h.', {status:chord.status});
+    if(p.edges.includes('free')) common.step('Swobodna krawędź · jawne założenie detalu dla l_s', 'l_s,free = wartość przyjęta przez projektanta',
+      n(p.freeExtension), p.freeExtension, 'mm', 'Założenie detalu; brak wymogu EC2 0,2 l_d dla wolnej krawędzi',
+      'To wyłącznie pole do jawnego przyjęcia zasięgu; brak automatycznego minimum ani statusu SPEŁNIA. Nie korzysta z l_eff,Ch.', {status:REVIEW,
+        conclusion:p.freeExtension===null?'Podaj lub ustal l_s,free w detalu; parametr nie stanowi sprawdzenia normowego.':'Założenie wpisane. Potrzebna niezależna weryfikacja detalu.'});
+    if(p.edges.includes('free')&&p.freeExtension!==null) common.check('Geometria jawnego założenia l_s,free','l_s,free','≤','l_geom',p.freeExtension,p.lGeom,'mm',
+      'Geometria węzła','Sprawdza tylko, czy przyjęty zasięg mieści się między licem lewego wieńca i licem prawego muru; nie ustanawia wymogu normowego.');
+    if(p.edges.includes('support')&&p.extension!==null) common.check('Geometria zasięgu PRAWA','l_s,przyjęte','≤','l_geom',p.extension,p.lGeom,'mm',
+      'Geometria węzła','Sprawdza możliwość zmieszczenia zasięgu w podanej odległości do drugiego lica; wymagane minimum EC2 jest sprawdzane oddzielnie.');
+    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, edges, chodor: chord, status };
   }
 
-  const api = { defaults, calculate, number, area, density, steelArea, PASS, FAIL, REVIEW, NA };
+  const api = { defaults, calculate, number, area, density, steelArea, chodor, PASS, FAIL, REVIEW, NA };
   if (typeof module !== 'undefined') module.exports = api;
   else root.EC2 = api;
 })(globalThis);

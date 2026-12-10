@@ -6,6 +6,7 @@
   <title>Kalkulator krawędzi płyty · EC2</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="src/core.js"></script>
+  <script defer src="src/template.js"></script>
   <script defer src="src/drawing.js"></script>
   <script defer src="src/report.js"></script>
   <script defer src="src/ui.js"></script>
@@ -13,6 +14,13 @@
 <body>
   <header><div class="shell"><span>EN 1992-1-1:2004</span><h1>Kalkulator krawędzi płyty</h1><p>Dobór dodatkowego zbrojenia i długości zakotwienia w paśmie 1 m.</p></div></header>
   <main class="shell">
+    <section id="interactive" aria-labelledby="interactive-title">
+      <h2 id="interactive-title">Interaktywny schemat węzła</h2>
+      <p class="hint">Dotknij lub kliknij niebieską albo pomarańczową wywołkę, aby edytować powiązane dane. Puste pole pozostaje nieznane. Pełny formularz poniżej zawiera tryby zaawansowane.</p>
+      <div id="interactive-diagram"></div>
+      <p class="hint">Źródła: <a href="https://chodor-projekt.net/encyclopedia/plyty-zelbetowe/" target="_blank" rel="noopener">Chodor-Projekt, „Płyty żelbetowe”, rys. 5</a> (informacyjnie) · <a href="https://www.romatrestrukture.eu/wp-content/uploads/2018/02/EN1992-1-1_2004.pdf" target="_blank" rel="noopener">EN 1992-1-1:2004</a>.</p>
+      <div class="actions"><button type="button" id="diagram-svg">Eksport schematu SVG</button><button type="button" id="diagram-png">Eksport schematu PNG</button></div>
+    </section>
     <form id="input">
       <div class="form-head"><h2>Dane wejściowe</h2><div class="actions"><button type="button" id="save">Zapisz JSON</button><label class="file">Wczytaj JSON<input id="load" type="file" accept=".json,application/json"></label></div></div>
       <p class="hint">Puste pole oznacza brak danych. Dodatni moment rozciąga dół, dodatnia siła osiowa oznacza rozciąganie. Materiały i współczynniki są edytowalne.</p>

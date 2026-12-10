@@ -46,10 +46,18 @@
     check('edges.free','A · Krawędź swobodna bez podpory'),check('edges.support','B · Podpora skrajna na ścianie'),
     select('direction','Kierunek',[['X','X'],['Y','Y']]),string('annex','Załącznik krajowy (oznaczenie i wydanie)')
   ],true);
+  const planGroup=group('Plan płyty — Chodor, wyłącznie informacyjnie',[
+    select('plateWork','Schemat płyty',[['one-way','Jednokierunkowa — dwie przeciwległe krawędzie'],['perimeter','Dwukierunkowa — podparcie na obwodzie'],['corners','Podparcie punktowe w czterech narożach']]),
+    ...nums([['lx','lₓ — wymiar X dla Chodora [mm]'],['ly','lᵧ — wymiar Y dla Chodora [mm]']])
+  ]);
+  const planHint=document.createElement('p'); planHint.className='hint';
+  planHint.textContent='lₓ i lᵧ: wymiary planu między liniami podpór (dla układu narożnego — między skrajnymi punktami podpór) w osiach X/Y. Są niezależne od l_n i l_eff EC2.';
+  planGroup.append(planHint);
   group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
-      ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','Odległość ściany od lica wieńca [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
-      ['otherSupport','Szerokość drugiego oparcia [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['leff','Rozpiętość efektywna l_eff [mm]'],['extension','Zasięg górny od lica [mm]']]),
+      ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
+      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','Rzeczywista szerokość drugiego oparcia t₂ [mm]'],['otherSupport','Szerokość drugiego oparcia (pozostałe obliczenia) [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · zasięg przyjęty od lica [mm]'],['freeExtension','A · zasięg założenia detalu l_s,free [mm]']]),
+    select('leffMode','Źródło l_eff',[['auto','Automatycznie wg EC2'],['manual','Ręcznie']]),
     ...['top','bottom'].flatMap(key => {
       const side = key === 'top' ? 'Góra' : 'Dół';
       return [...nums([[key+'.phi',side+' · średnica [mm]'],[key+'.spacing',side+' · rozstaw [mm]'],[key+'.axis',side+' · oś od najbliższego lica [mm]']]),
@@ -105,7 +113,9 @@
 
   function apply(input) {
     for (const {key,type,control} of controls) {
-      const value = key.startsWith('edges.') ? input.edges.includes(key.slice(6)) : get(input,key);
+      const imported = get(input,key);
+      let value = key.startsWith('edges.') ? input.edges.includes(key.slice(6)) : imported === undefined ? get(defaults,key) : imported;
+      if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
       if (type === 'checkbox') control.checked = value === true;
       else control.value = Array.isArray(value) ? value.join(' ') : value ?? '';
     }
@@ -127,6 +137,194 @@
     return data;
   }
 
+  function valueText(value) { return value === null || value === undefined || value === '' ? 'brak danych' : String(value).replace('.', ','); }
+  function renderInteractive(input = read(), calculated = null) {
+    const host = $('interactive-diagram');
+    if (!host) return;
+    if (!host.querySelector('svg')) host.innerHTML = EC2Template;
+    const svg = host.querySelector('svg');
+    const putText = (id, value) => { const node = svg.querySelector('#'+id+' text'); if (node) node.textContent = value; };
+    const axis = bar => bar.axis ?? (input.cover + bar.phi / 2);
+    putText('ring-field-1', 'b_w = '+valueText(input.ringWidth)+' mm');
+    putText('ring-field-2', 'h_w = '+valueText(input.ringHeight)+' mm');
+    putText('top-field-1', 'Ø'+valueText(input.top.phi)+' / '+valueText(input.top.spacing)+' mm');
+    putText('top-field-2', 'oś = '+valueText(axis(input.top))+' mm');
+    putText('bottom-field-1', 'Ø'+valueText(input.bottom.phi)+' / '+valueText(input.bottom.spacing)+' mm');
+    putText('bottom-field-2', 'oś = '+valueText(axis(input.bottom))+' mm');
+    putText('slab-field-1', 'h = '+valueText(input.h)+' mm');
+    putText('slab-field-2', 'c_nom = '+valueText(input.cover)+' mm');
+    putText('stirrups-field-1', 'Ø strzemion = '+valueText(input.stirrupDiameter)+' mm');
+    putText('wall-field-1', 'b ściany = '+valueText(input.wall)+' mm');
+    putText('wall-field-2', 'przesunięcie = '+valueText(input.wallOffset)+' mm');
+    putText('span-input-field-1', 'l_n = '+valueText(input.ln)+' mm');
+    putText('span-input-field-2', 't₂ = '+valueText(input.otherSupport)+' mm');
+    putText('span-effective-field-2', 'l_eff ręczne = '+valueText(input.leff)+' mm');
+    putText('extension-field-2', 'lₛ przyjęte = '+valueText(input.extension)+' mm');
+    putText('geometric-length', 'l_geom = '+valueText(input.lGeom)+' mm');
+    const freeDim=svg.querySelector('#free-upper-extension-dimension');
+    if(freeDim) { freeDim.dataset.fields='freeExtension'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free = '+valueText(input.freeExtension)+' mm †';label.setAttribute('class','default-value');} }
+    const ref=svg.querySelector('#reference-section');
+    if(ref) {
+      for(const path of ref.querySelectorAll('path')) {
+        const stroke=path.getAttribute('stroke'), strokeWidth=path.getAttribute('stroke-width');
+        if(stroke==='#b9650a'||(stroke==='#1659ae'&&(strokeWidth==='4'||strokeWidth==='3'))) path.style.display='none';
+      }
+      const caption=svg.querySelector('text[x="600"][y="65"]');
+      if(caption) caption.textContent=calculated?'Trasy w raporcie obliczeniowym poniżej; rysowanie wyłącznie z pathModel.':'Wprowadź dane; niepełna geometria pozostaje niewykazana.';
+      const pxPerMm=0.4, ringWidthPx=Number.isFinite(input.ringWidth)&&input.ringWidth>0?input.ringWidth*pxPerMm:null;
+      const ringHeightPx=Number.isFinite(input.ringHeight)&&input.ringHeight>0?input.ringHeight*pxPerMm:null;
+      const slab=ref.querySelector('#slab-section')||[...ref.querySelectorAll('rect')].find(node=>node.getAttribute('width')==='1040'&&node.getAttribute('height')==='96');
+      const rings=[
+        ref.querySelector('#ring-left')||ref.querySelector('rect[x="80"][y="270"][width="100"]'),
+        ref.querySelector('#ring-right')||ref.querySelector('rect[x="1020"][y="270"][width="100"]')
+      ];
+      const innerRings=[
+        ref.querySelector('#ring-left-inner')||ref.querySelector('rect[x="90"][y="280"]'),
+        ref.querySelector('#ring-right-inner')||ref.querySelector('rect[x="1030"][y="280"]')
+      ];
+      if(slab) slab.id='slab-section';
+      rings.forEach((node,index)=>{if(node) node.id=index?'ring-right':'ring-left';});
+      innerRings.forEach((node,index)=>{if(node) node.id=index?'ring-right-inner':'ring-left-inner';});
+      const ringKnown=ringWidthPx!==null&&ringHeightPx!==null;
+      if(slab) slab.setAttribute('height',Number.isFinite(input.h)?input.h*pxPerMm:96);
+      rings.forEach((node,index)=>{
+        if(!node)return; node.style.display=ringKnown?'':'none';
+        if(ringKnown){node.setAttribute('x',index?1020:180-ringWidthPx);node.setAttribute('width',ringWidthPx);node.setAttribute('height',ringHeightPx);}
+      });
+      innerRings.forEach((node,index)=>{
+        if(!node)return; node.style.display=ringKnown&&ringWidthPx>20&&ringHeightPx>20?'':'none';
+        if(ringKnown){node.setAttribute('x',(index?1020:180-ringWidthPx)+10);node.setAttribute('width',Math.max(0,ringWidthPx-20));node.setAttribute('height',Math.max(0,ringHeightPx-20));}
+      });
+      const thickness=svg.querySelector('#plate-thickness-dimension');
+      if(thickness&&Number.isFinite(input.h)) {
+        const bottom=430+input.h*pxPerMm, center=(430+bottom)/2, boxHeight=Math.max(42,input.h*pxPerMm-14);
+        const paths=thickness.querySelectorAll('path');
+        if(paths[0]) paths[0].setAttribute('d',`M610 430 H631 M610 ${bottom} H631`);
+        if(paths[1]) paths[1].setAttribute('d',`M619 430 V${bottom}`);
+        if(paths[2]) paths[2].setAttribute('d',`M613 436 L625 424 M613 ${bottom+6} L625 ${bottom-6}`);
+        const box=thickness.querySelector('rect'), label=thickness.querySelector('text');
+        if(box){box.setAttribute('y',center-boxHeight/2);box.setAttribute('height',boxHeight);}
+        if(label){label.textContent='h = '+valueText(input.h)+' mm';label.setAttribute('y',center);label.setAttribute('transform',`rotate(-90 635.5 ${center})`);}
+      }
+      const wallRect=ref.querySelector('#wall-geometry')||ref.querySelector('rect[x="1020"][y="366"]');
+      const wallLabel=ref.querySelector('#wall-label')||ref.querySelector('text[x="1070"][y="409"]');
+      const wallFace=ref.querySelector('#wall-face')||ref.querySelector('text[x="1005"][y="420"]');
+      const hatch=ref.querySelector('#wall-hatching')||[...ref.querySelectorAll('path')].find(path=>(path.getAttribute('d')||'').startsWith('M1020 385'));
+      if(wallRect) wallRect.id='wall-geometry'; if(wallLabel) wallLabel.id='wall-label'; if(wallFace) wallFace.id='wall-face'; if(hatch) hatch.id='wall-hatching';
+      const complete=Number.isFinite(input.wall)&&Number.isFinite(input.wallOffset)&&input.wall>0&&ringWidthPx!==null&&ringHeightPx!==null;
+      for(const node of [wallRect,wallLabel,wallFace,hatch]) if(node) node.style.display=complete?'':'none';
+      if(complete) {
+        const x=1020+input.wallOffset*pxPerMm, width=input.wall*pxPerMm, wallTop=270+ringHeightPx;
+        wallRect.setAttribute('x',x); wallRect.setAttribute('y',wallTop); wallRect.setAttribute('width',width);
+        hatch.setAttribute('d',`M${x} ${wallTop+19} H${x+width} M${x} ${wallTop+39} H${x+width} M${x} ${wallTop+59} H${x+width}`);
+        wallLabel.setAttribute('x',x+width/2); wallLabel.setAttribute('y',wallTop+43); wallFace.setAttribute('x',x-15); wallFace.setAttribute('y',wallTop+30); wallFace.textContent='Lico muru';
+        const dim=svg.querySelector('#geometric-length');
+        if(dim) {
+          const paths=dim.querySelectorAll('path');
+          if(paths[0]) paths[0].setAttribute('d',`M180 584 V608 M${x} 599 V608`);
+          if(paths[1]) paths[1].setAttribute('d',`M180 600 H474 M486 600 H${x}`);
+          if(paths[2]) paths[2].setAttribute('d',`M174 606 L186 594 M${x-6} 606 L${x+6} 594`);
+        }
+      }
+    }
+    const dimension=svg.querySelector('#geometric-length');
+    if(dimension) for(const path of dimension.querySelectorAll('path')) path.style.display=Number.isFinite(input.lGeom)&&Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)?'':'none';
+    const geom = calculated?.common?.find(entry => entry.title.includes('Rozpiętość w schemacie'));
+    putText('span-effective-field-1', 'l_eff,auto = '+valueText(geom?.value)+' mm');
+    const extension=calculated?.edges?.find(edge=>edge.id==='support')?.layers?.[0]?.entries?.find(entry=>entry.title==='Wymagany zasięg w przęśle');
+    putText('extension-field-1',extension?.value===null||extension?.value===undefined?'lₛ,req = brak danych; warunek 9.3.1.2(2)':'lₛ,req = 0,2 l_eff = '+valueText(extension.value)+' mm');
+    const a1=Number.isFinite(input.bearing1)?Math.min(input.h/2,input.bearing1/2):null;
+    const a2=Number.isFinite(input.bearing2)?Math.min(input.h/2,input.bearing2/2):null;
+    putText('span-formula','a₁ = min(h/2;t₁/2) = '+(a1===null?'brak danych':valueText(a1)+' mm')+'; a₂ = min(h/2;t₂/2) = '+(a2===null?'brak danych':valueText(a2)+' mm'));
+    const total=Number.isFinite(input.ln)&&a1!==null&&a2!==null?input.ln+a1+a2:null;
+    const spanFormula=svg.querySelector('#span-formula text:nth-of-type(2)');
+    if(spanFormula) spanFormula.textContent='l_eff,auto = l_n + a₁ + a₂ = '+valueText(input.ln)+' + '+valueText(a1)+' + '+valueText(a2)+' = '+valueText(total)+' mm';
+    const spanFootnote=svg.querySelector('text[x="44"][y="1108"]');
+    if(spanFootnote) spanFootnote.textContent=a1!==null&&a2!==null?'* t₁ = '+valueText(input.bearing1)+' mm; t₂ = '+valueText(input.bearing2)+' mm; h = '+valueText(input.h)+' mm. Zasięg wg §9.3.1.2(2), gdy warunek ma zastosowanie.':'* l_eff wg EC2 wymaga h oraz rzeczywistych szerokości obu oparć t₁, t₂.';
+    const freeFootnote=svg.querySelector('text[x="44"][y="1133"]');
+    if(freeFootnote) freeFootnote.textContent='† LEWA: lₛ,free jest założeniem detalu; nie jest wymogiem EC2 ani automatycznym sprawdzeniem.';
+    for (const field of svg.querySelectorAll('text[data-fields="lx"], text[data-fields="ly"]')) {
+      const key = field.dataset.fields;
+      field.textContent = key + ' = ' + valueText(input[key]) + ' mm';
+    }
+    const textWith = prefix => [...svg.querySelectorAll('text')].find(node => node.textContent.trim().startsWith(prefix));
+    const putFormula = (prefix, value) => { const node=textWith(prefix); if(node) node.textContent=value; };
+    const chord = calculated?.chodor ?? EC2.chodor(input);
+    if (chord.status === EC2.PASS) {
+      putFormula('l_min =', 'l_min = min(lₓ; lᵧ) = '+valueText(chord.min)+' mm');
+      putFormula('r =', 'r = l_max / l_min = '+valueText(chord.ratio));
+      putFormula('s =', 's = '+valueText(chord.coefficient)+' (interpolacja liniowa)');
+      putFormula('l_ef,Ch =', 'l_ef,Ch = s · l_min = '+valueText(chord.coefficient)+' × '+valueText(chord.min)+' = '+valueText(chord.leff)+' mm');
+    } else {
+      putFormula('l_min =', 'l_min = '+chord.reason);
+      putFormula('r =', 'r = brak danych'); putFormula('s =', 's = brak danych'); putFormula('l_ef,Ch =', 'l_ef,Ch = brak danych');
+    }
+    const plan = input.plateWork === 'one-way' ? 'Jednokierunkowa — obliczenie Chodora: NIE DOTYCZY' :
+      input.plateWork === 'corners' ? 'Podparcie punktowe w narożach' : 'Dwukierunkowa — podparta na obwodzie';
+    const selected=svg.querySelector('#plate-plan-chodor text[x="543"][y="230"]'); if(selected) selected.textContent=plan;
+    const planNote=svg.querySelector('#plate-plan-chodor text[x="44"][y="163"]');
+    if(planNote) planNote.textContent='Wybór schematu • '+(input.plateWork==='one-way'?'jednokierunkowa, kierunek '+input.direction:input.plateWork==='corners'?'cztery podpory punktowe w narożach':'dwukierunkowa, podparcie na obwodzie');
+    const planCaption=svg.querySelector('#plate-plan-chodor text[x="250"][y="337"]');
+    if(planCaption) planCaption.textContent=input.plateWork==='one-way'?'Praca jednokierunkowa':input.plateWork==='corners'?'Płyta oparta punktowo':'Płyta żelbetowa';
+    const supportCaption=svg.querySelector('#plate-plan-chodor text[x="250"][y="364"]');
+    if(supportCaption) supportCaption.textContent=input.plateWork==='one-way'?'Podpora na dwóch krawędziach':input.plateWork==='corners'?'Cztery podpory w narożach':'Podparcie na obwodzie';
+    const cornerNote=svg.querySelector('#corner-coefficient-note')||[...svg.querySelectorAll('#plate-plan-chodor text')].find(node=>node.textContent.startsWith('Dla podparcia w narożach:'));
+    if(cornerNote) {
+      cornerNote.id='corner-coefficient-note';
+      const cornerChord=EC2.chodor({...input,plateWork:'corners'});
+      cornerNote.textContent=cornerChord.status===EC2.PASS&&cornerChord.ratio<=2
+        ? 'Tabela 2 · podparcie narożne: s = '+valueText(cornerChord.coefficient)+' (interpolacja liniowa).'
+        : 'Dla podparcia punktowego i r > 2 przyjęto s = r (Chodor-Projekt).';
+    }
+    const planGroup=svg.querySelector('#plate-plan-chodor');
+    if(planGroup) {
+      for(const path of planGroup.querySelectorAll('path')) {
+        const d=path.getAttribute('d')||'';
+        const transverse=d.startsWith('M90 ')||d.startsWith('M130 ')||d.startsWith('M170 ')||d.startsWith('M210 ')||d.startsWith('M250 ')||d.startsWith('M290 ')||d.startsWith('M330 ')||d.startsWith('M370 ')||d.startsWith('M410 ');
+        const longitudinal=d.startsWith('M62 ');
+        if(input.plateWork==='one-way') path.style.display=(input.direction==='X'?transverse:longitudinal)?'none':'';
+        else if(input.plateWork==='corners') path.style.display=(transverse||longitudinal)?'none':'';
+        else path.style.display='';
+      }
+      let corners=planGroup.querySelector('#plan-corner-supports');
+      if(input.plateWork==='corners'&&!corners) {
+        corners=document.createElementNS('http://www.w3.org/2000/svg','g'); corners.id='plan-corner-supports';
+        for(const [x,y] of [[70,227],[430,227],[70,467],[430,467]]) {
+          const dot=document.createElementNS('http://www.w3.org/2000/svg','circle'); dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.setAttribute('r',8);dot.setAttribute('fill','#1659ae');corners.append(dot);
+        }
+        planGroup.append(corners);
+      }
+      if(corners) corners.style.display=input.plateWork==='corners'?'':'none';
+    }
+    svg.querySelectorAll('[data-fields]').forEach(node => {
+      const keys=node.dataset.fields.split(/\s+/).filter(Boolean);
+      if(!keys.some(key=>controls.some(control=>control.key===key))&&!keys.some(key=>key.startsWith('geometry.'))) { node.removeAttribute('tabindex');node.removeAttribute('role');return; }
+      node.setAttribute('tabindex','0'); node.setAttribute('role','button');
+      node.setAttribute('aria-label','Edytuj: '+keys.join(', '));
+    });
+  }
+  function editCallout(node) {
+    const keys = node.dataset.fields.split(/\s+/).filter(Boolean);
+    const entries = keys.map(key => controls.find(control => control.key === key)).filter(Boolean);
+    if (!entries.length) {
+      if(!keys.some(key=>key.startsWith('geometry.'))) return;
+      const detail = $('fields').querySelector('details.sub');
+      if (detail) { detail.open = true; detail.scrollIntoView({block:'center',behavior:'smooth'}); }
+      $('message').textContent = 'Otworzono zaawansowane pola geometrii zakotwienia.';
+      return;
+    }
+    for (const entry of entries) {
+      const current = entry.type === 'checkbox' ? (entry.control.checked ? 'tak' : 'nie') : entry.control.value;
+      const answer = window.prompt('Wartość dla pola „'+entry.key+'” (puste = brak danych):', current);
+      if (answer === null) break;
+      entry.control.value = entry.type === 'checkbox' ? answer.toLowerCase() === 'tak' : answer.trim();
+      entry.control.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    renderInteractive(read());
+    entries[0].control.focus({preventScroll:true});
+    $('message').textContent = 'Zmieniono dane z wywołki. Zatwierdź obliczenia przyciskiem „Oblicz”.';
+  }
+
   function download(name,blob) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -136,6 +334,23 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const exportText = (name,type,text) => download(name,new Blob([text],{type}));
+  const interactiveSvg = () => new XMLSerializer().serializeToString($('interactive-diagram').querySelector('svg'));
+  $('diagram-svg').onclick = () => exportText('ec2-schemat-wywolania-v8.svg','image/svg+xml;charset=utf-8',interactiveSvg());
+  $('diagram-png').onclick = async () => {
+    let url;
+    try {
+      url=URL.createObjectURL(new Blob([interactiveSvg()],{type:'image/svg+xml;charset=utf-8'}));
+      const image=new Image(); image.src=url; await image.decode();
+      const svg=$('interactive-diagram').querySelector('svg');
+      const width=Number(svg.getAttribute('width'))||1200, height=Number(svg.getAttribute('height'))||1732;
+      const canvas=document.createElement('canvas'); canvas.width=width; canvas.height=height;
+      canvas.getContext('2d').drawImage(image,0,0,width,height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!blob) throw new Error('Nie można utworzyć obrazu.');
+      download('ec2-schemat-wywolania-v8.png',blob);
+    } catch (error) { $('message').textContent='Nie można zapisać schematu PNG. '+error.message; }
+    finally { if(url) URL.revokeObjectURL(url); }
+  };
   function refreshReport() {
     if (!reportWindow || reportWindow.closed) return;
     const doc = reportWindow.document;
@@ -165,6 +380,13 @@
     refreshReport();
   }
   $('input').addEventListener('input',event => { if (event.target.id !== 'load') invalidate(); });
+  $('interactive-diagram').addEventListener('click', event => {
+    const callout = event.target.closest('[data-fields]');
+    if (callout) { event.stopPropagation(); editCallout(callout); }
+  });
+  $('interactive-diagram').addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') { const callout=event.target.closest('[data-fields]'); if(callout){event.preventDefault();editCallout(callout);} }
+  });
   $('input').addEventListener('submit',event => {
     event.preventDefault();
     result = calculate(read());
@@ -176,6 +398,7 @@
       $('message').textContent = 'Obliczenia zaktualizowane.';
       $('summary').innerHTML = EC2Report.summary(result);
       $('drawing').innerHTML = EC2Drawing.svg(result);
+      renderInteractive(read(), result);
       $('results').hidden = false;
     }
     refreshReport();
@@ -203,7 +426,11 @@
     refreshReport();
     reportWindow.focus();
   };
-  $('html').onclick = () => exportText('ec2-raport.html','text/html;charset=utf-8',EC2Report.html(result));
+  $('html').onclick = () => {
+    const report=EC2Report.html(result);
+    const withDiagram=report.replace('</main>','<section><h2>Schemat wywołań v8</h2>'+interactiveSvg()+'</section></main>');
+    exportText('ec2-raport.html','text/html;charset=utf-8',withDiagram);
+  };
   $('svg').onclick = () => exportText('ec2-rysunki.svg','image/svg+xml;charset=utf-8',EC2Drawing.svg(result));
   $('png').onclick = async () => {
     const current = result;
@@ -267,4 +494,5 @@
     } finally { URL.revokeObjectURL(url); }
   };
   apply(defaults);
+  renderInteractive(defaults);
 })();

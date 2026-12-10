@@ -12,7 +12,7 @@ function close(actual, expected) {
 function input(extra = {}) {
   const b = fixture.base_inputs;
   return { ...structuredClone(defaults), h: b.h_mm, b: b.b_mm, ringWidth: b.bw_mm, cover: b.cnom_mm,
-    leff: b.leff_mm, fck: b.fck_MPa, fctm: b.fctm_MPa, fctk: b.fctk005_MPa, fyk: b.fyk_MPa,
+    leff: b.leff_mm, leffMode: 'manual', fck: b.fck_MPa, fctm: b.fctm_MPa, fctk: b.fctk005_MPa, fyk: b.fyk_MPa,
     gc: b.gamma_c, gs: b.gamma_s, acc: b.alpha_cc, act: b.alpha_ct, eta1: b.eta1,
     alphas: b.anchorage_alphas, kA: b.kA, kM: b.kM, round: b.round_up_mm, unify: b.unify,
     top: { phi: b.top.phi_mm, spacing: b.top.spacing_mm, axis: null, present: true },
@@ -361,14 +361,69 @@ test('SVG uses calculated local routes, mirrors supported edge, and marks unknow
 
 test('simple-span geometry rejects inconsistent UDL reference inference', () => {
   const p = scenario(fixture.supported_edge_scenarios[0]);
-  Object.assign(p, { ln: 3800, leff: 4000, wall: 200, otherSupport: 200, udl: true, V: null });
+  Object.assign(p, { ln: 3800, leff: 4000, leffMode: 'manual', bearing1: 200, bearing2: 200, wall: 200, otherSupport: 200, udl: true, V: null });
   const consistent = calculate(p);
   assert.notEqual(consistent.edges[0].layers[1].force,null);
-  assert.equal(consistent.common.find(x=>x.title==='Zgodność przyjętej rozpiętości').status,PASS);
+  assert.equal(consistent.common.find(x=>x.title==='Porównanie ręcznej i automatycznej l_eff').status,PASS);
   p.leff = 4100;
   const inconsistent = calculate(p);
   assert.equal(inconsistent.edges[0].layers[1].force,null);
   assert.equal(inconsistent.edges[0].status,FAIL);
+});
+
+test('automatic and manual effective span use actual supports and never assume wall width',()=>{
+  assert.equal(defaults.wallOffset,0);
+  const p=input({edges:['support'],simple:true,ln:3760,bearing1:240,bearing2:240,leffMode:'auto',wall:900,otherSupport:900});
+  const automatic=calculate(p);
+  assert.equal(automatic.common.find(x=>x.title==='Rozpiętość w schemacie swobodnie podpartym').value,4000);
+  p.bearing1=null;
+  assert.equal(calculate(p).common.find(x=>x.title==='Rozpiętość w schemacie swobodnie podpartym').status,REVIEW);
+  p.leffMode='manual'; p.leff=3900;
+  const manual=calculate(p);
+  assert.equal(manual.input.leff,3900);
+  assert.ok(manual.common.some(x=>x.title==='Ręczna rozpiętość efektywna'));
+  const unsupported=calculate(input({edges:['free'],leffMode:'auto'}));
+  assert.equal(unsupported.common.find(x=>x.title==='Automatyczne l_eff nie ma zastosowania').status,REVIEW);
+});
+
+test('right extension follows applied EC2 l_eff; free-edge extension stays a separate review assumption',()=>{
+  const p=input({edges:['support'],simple:true,partial:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240});
+  const support=calculate(p);
+  const required=support.edges[0].layers[0].entries.find(x=>x.title==='Wymagany zasięg w przęśle');
+  const check=support.edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu');
+  assert.equal(required.value,800); assert.equal(required.unit,'mm'); assert.equal(check.status,REVIEW);
+  p.extension=700; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,FAIL);
+  p.extension=800; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,PASS);
+  p.extension=null; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,REVIEW);
+  const free=calculate(input({edges:['free'],freeExtension:800}));
+  const assumption=free.common.find(x=>x.title.includes('jawne założenie detalu dla l_s'));
+  assert.equal(assumption.value,800); assert.equal(assumption.status,REVIEW);
+  assert.match(assumption.source,/brak wymogu EC2/);
+});
+
+test('Chodor table interpolation is independent from every EC2 result; one-way and missing inputs are explicit',()=>{
+  const {chodor}=require('../src/core');
+  const example=chodor({plateWork:'perimeter',lx:6000,ly:4000});
+  assert.equal(example.ratio,1.5); assert.equal(example.coefficient,.878); assert.equal(example.leff,3512);
+  assert.equal(chodor({plateWork:'one-way',lx:6000,ly:4000}).status,'NIE DOTYCZY');
+  assert.equal(chodor({plateWork:'corners',lx:6000,ly:null}).status,REVIEW);
+  assert.equal(chodor({plateWork:'perimeter',lx:100000,ly:1000}).coefficient,1);
+  assert.equal(chodor({plateWork:'corners',lx:5000,ly:2000}).coefficient,2.5);
+  const p=input({edges:['support'],simple:true,leffMode:'auto',ln:3760,bearing1:240,bearing2:240,lx:6000,ly:4000});
+  const a=calculate(p); p.lx=8000; p.ly=3000; const b=calculate(p);
+  assert.equal(a.chodor.leff,3512); assert.notEqual(b.chodor.leff,a.chodor.leff);
+  assert.deepEqual({span:a.span?.result,Mref:a.Mref,force:a.edges[0].layers[1].force,anchor:a.edges[0].layers[1].anchor.bars[0]?.basic},
+    {span:b.span?.result,Mref:b.Mref,force:b.edges[0].layers[1].force,anchor:b.edges[0].layers[1].anchor.bars[0]?.basic});
+});
+
+test('Issue #3 published example fixture stays in sync with the calculation helpers',()=>{
+  const examples=fixture.issue_3;
+  const span=examples.automatic_effective_span;
+  const auto=input({edges:['support'],simple:true,leffMode:'auto',ln:span.inputs.ln_mm,bearing1:span.inputs.bearing1_mm,bearing2:span.inputs.bearing2_mm});
+  assert.equal(calculate(auto).common.find(x=>x.title==='Rozpiętość w schemacie swobodnie podpartym').value,examples.automatic_effective_span.expected.leff_mm);
+  const c=examples.chodor_perimeter_example;
+  const result=require('../src/core').chodor({plateWork:c.inputs.plan,lx:c.inputs.lx_mm,ly:c.inputs.ly_mm});
+  assert.equal(result.ratio,c.expected.ratio); assert.equal(result.coefficient,c.expected.s); assert.equal(result.leff,c.expected.leff_ch_mm);
 });
 
 test('single diameter reports count, per-bar force, stress and anchorage in review order', () => {
