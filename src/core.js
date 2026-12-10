@@ -278,8 +278,8 @@
       const trajectoryKnown = known(start) && known(y) && lengthKnown && ['up','down'].includes(detail.direction);
       const length = lengthKnown ? straight + Math.PI * radius / 2 + tail : null;
       const pathModel = trajectoryKnown ? {
-        shape:'bend90', start, y, direction:detail.direction, radius, barRadius:bar.phi/2,
-        tangentX:start+straight, endX:start+straight+radius,
+        shape:'bend90', start, y, direction:detail.direction, radius, barRadius:bar.phi/2, stirrupDiameter:p.stirrupDiameter,
+        l1:straight,l2:tail,mandrel,available:length,tangentX:start+straight, endX:start+straight+radius,
         endY:y+(detail.direction==='down'?1:-1)*(radius+tail),
         minX:start-bar.phi/2, maxX:start+straight+radius+bar.phi/2,
         minY:detail.direction==='down'?y-bar.phi/2:y-radius-tail-bar.phi/2,
@@ -315,8 +315,8 @@
           margin('otulina od zewnętrznego lica wieńca',p.ringWidth-cover-pathModel.maxX);
           if(start>p.ringWidth) failures.push(FAIL);
         } else needsReview=true;
+        margin('otulina od górnego lica',pathModel.minY-cover);
         if(known(p.ringHeight)) {
-          margin('otulina od górnego lica',pathModel.minY-cover);
           margin('otulina od dolnego lica',p.ringHeight-cover-pathModel.maxY);
         } else needsReview=true;
         if(known(p.stirrupDiameter)) {
@@ -399,35 +399,35 @@
         r.step(label + ' · automatyczne sprawdzenie prostej trasy', 'x_pocz + L ≤ b_w − c_nom − φ/2', 'brak wymaganych danych', null, 'mm', source,
           'Wymagane b_w, h_w, x_pocz względem wewnętrznego lica, y osi pręta i c_req.',
           {status: failed?FAIL:REVIEW, conclusion: 'Podaj brakujące wymiary i położenie osi zakotwienia.'});
-        return { status: failed ? FAIL : REVIEW, available: straight, pathModel: known(start) && known(straight) && known(detail.centerY) ? {shape:'straight',start,end,y:detail.centerY,radius,ringWidth,ringHeight,concreteClear,stirrupClear} : null };
+        return { status: failed ? FAIL : REVIEW, available: straight, pathModel: known(start) && known(straight) && known(detail.centerY) ? {shape:'straight',start,end,y:detail.centerY,l1:straight,available:straight,radius,barRadius:radius,ringWidth,ringHeight,stirrupDiameter:p.stirrupDiameter,concreteCover:cover,concreteClear,stirrupClear,minX:Math.min(start,end)-radius,maxX:Math.max(start,end)+radius,minY:detail.centerY-radius,maxY:detail.centerY+radius} : null };
       }
       const radius = bar.phi / 2;
       const requiredCover = known(detail.coverRequired) ? Math.max(p.cover, detail.coverRequired) : p.cover;
       const concreteClear = requiredCover + radius;
       const stirrupClear = known(p.stirrupDiameter) ? requiredCover + p.stirrupDiameter + radius : null;
       const end = start + straight;
-      const maxEnd = ringWidth - (stirrupClear ?? concreteClear);
+      const maxEnd = known(stirrupClear) ? ringWidth-stirrupClear : null;
       const y = detail.centerY;
       const concreteVerticalMargin = Math.min(y - concreteClear, ringHeight - concreteClear - y);
       const stirrupVerticalMargin = known(stirrupClear) ? Math.min(y - stirrupClear, ringHeight - stirrupClear - y) : null;
       const verticalFits = stirrupVerticalMargin === null ? null : stirrupVerticalMargin >= 0;
-      const longitudinalFits = end <= maxEnd;
-      const pathModel = { shape: 'straight', start, end, y, radius, ringWidth, ringHeight, concreteClear, stirrupClear, longitudinalFits, verticalFits };
+      const longitudinalFits = maxEnd === null ? null : end <= maxEnd;
+      const pathModel = { shape: 'straight', start, end, y, l1:straight, available:straight, radius,barRadius:radius,ringWidth,ringHeight,stirrupDiameter:p.stirrupDiameter,concreteCover:requiredCover,concreteClear,stirrupClear,minX:Math.min(start,end)-radius,maxX:Math.max(start,end)+radius,minY:y-radius,maxY:y+radius,longitudinalFits,verticalFits };
       r.step(label + ' · obwiednia prostej trasy', 'm_x = b_w − c_req − φ_str − φ/2 − x_pocz − L',
-        n(ringWidth) + ' − ' + n(requiredCover) + ' − ' + n(p.stirrupDiameter) + ' − ' + n(radius) + ' − ' + n(start) + ' − ' + n(straight),
-        maxEnd - end, 'mm', source, 'x_pocz liczony od wewnętrznego lica; kierunek dodatni ku zewnętrzu. Oś końca pręta musi mieścić się w betonie z otuliną i poza klatką strzemion.');
+        known(stirrupClear) ? n(ringWidth) + ' − ' + n(requiredCover) + ' − ' + n(p.stirrupDiameter) + ' − ' + n(radius) + ' − ' + n(start) + ' − ' + n(straight) : 'brak średnicy strzemion',
+        maxEnd === null ? null : maxEnd - end, 'mm', source, 'x_pocz liczony od wewnętrznego lica; wymagane dane obwiedni klatki strzemion.');
       const concreteMarginX = ringWidth - concreteClear - start - straight;
       r.check(label + ' · otulina betonu wzdłużna', 'b_w − c_req − φ/2 − x_pocz − L', '≥', '0', concreteMarginX, 0, 'mm', source, 'Pręt mieści się w betonie z wymaganą otuliną, bez uwzględnienia strzemion.');
-      const cageMarginX=maxEnd-end;
+      const cageMarginX=maxEnd===null?null:maxEnd-end;
       const cageConfirmed=detail.stirrupEnvelopeConfirmed===true;
       const longitudinal=known(stirrupClear)?(cageMarginX<0&&cageConfirmed?FAIL:REVIEW):REVIEW;
-      r.step(label+' · obwiednia założonych strzemion wzdłużna','m_x,strz ≥ 0',n(cageMarginX),cageMarginX,'mm',source,'Założono powierzchnię zewnętrzną klatki w odległości c_req od lica i użyto pełnej średnicy strzemienia.',{status:longitudinal,conclusion:cageMarginX<0?(cageConfirmed?'Potwierdzona obwiednia strzemion koliduje z prętem.':'Założona obwiednia nie mieści się, lecz położenie klatki wymaga potwierdzenia.'):'Położenie rzeczywistej klatki wymaga potwierdzenia.'});
+      r.step(label+' · obwiednia założonych strzemion wzdłużna','m_x,strz ≥ 0',known(cageMarginX)?n(cageMarginX):'brak średnicy strzemion',cageMarginX,'mm',source,'Założono powierzchnię zewnętrzną klatki w odległości c_req od lica i użyto pełnej średnicy strzemienia.',{status:longitudinal,conclusion:cageMarginX!==null&&cageMarginX<0?(cageConfirmed?'Potwierdzona obwiednia strzemion koliduje z prętem.':'Założona obwiednia nie mieści się, lecz położenie klatki wymaga potwierdzenia.'):'Położenie rzeczywistej klatki wymaga potwierdzenia.'});
       const vertical = r.check(label + ' · otulina betonu pionowa', 'm_y = min(y − c_req − φ/2; h_w − c_req − φ/2 − y)', '≥', '0', concreteVerticalMargin, 0, 'mm', source, 'Pręt mieści się w betonie z wymaganą otuliną.');
       const stirrupVertical=known(stirrupVerticalMargin)?(stirrupVerticalMargin<0&&cageConfirmed?FAIL:REVIEW):REVIEW;
       r.step(label+' · obwiednia założonych strzemion pionowa','m_y,strz ≥ 0',n(stirrupVerticalMargin),stirrupVerticalMargin,'mm',source,'Założono powierzchnię zewnętrzną klatki w odległości c_req od lica i użyto pełnej średnicy strzemienia.',{status:stirrupVertical,conclusion:stirrupVerticalMargin<0?(cageConfirmed?'Potwierdzona obwiednia strzemion koliduje z prętem.':'Założona obwiednia nie mieści się, lecz położenie klatki wymaga potwierdzenia.'):'Położenie rzeczywistej klatki wymaga potwierdzenia.'});
       const concreteFails = vertical === FAIL || concreteMarginX < 0;
       const assumedFails = (longitudinal === FAIL || stirrupVertical === FAIL) && detail.stirrupEnvelopeConfirmed;
-      const status = concreteFails || assumedFails || lengthFailed ? FAIL : REVIEW;
+      const status = concreteFails || assumedFails || lengthFailed || detail.envelope==='fail' ? FAIL : REVIEW;
       if ((start < 0 || end <= 0 || start >= ringWidth) && status !== FAIL) r.step(label + ' · ciągłość przy początku poza wieńcem', 'x_pocz ≥ 0 albo sprawdzona ciągłość z płytą', n(start), null, 'mm', source, 'Długość poza wieńcem nie została zweryfikowana jako zakotwienie w płycie.', {status: REVIEW, conclusion:'Sprawdź zakotwienie odcinka przed licem wieńca i jego ciągłość z płytą.'});
       if (status === REVIEW) r.step(label + ' · kolizje ze strzemionami', 'odstęp od rzeczywistej klatki strzemion ≥ 0', 'brak położenia klatki i rozstawu strzemion', null, 'mm', source,
         'Znana średnica strzemion nie określa ich rzeczywistego przebiegu ani położenia. Wykazana obwiednia jest założeniem, nie potwierdza braku kolizji.',

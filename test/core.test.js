@@ -223,6 +223,61 @@ test('report and drawing share calculation, have unique destinations and escape 
   assert.ok(fs.existsSync('index.html'));
 });
 
+test('SVG uses calculated local routes, mirrors supported edge, and marks unknown or failed geometry', () => {
+  global.EC2 = require('../src/core');
+  require('../src/drawing');
+  const route={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
+  const make=(edge,extra={})=>{
+    const p=input({edges:[edge],ringWidth:300,ringHeight:300,cover:25,stirrupDiameter:8,wall:300,wallOffset:-25,
+      FfreeBottom:100,fullSteel:true,geometry:{free:{top:{},bottom:{basic:{...route}}},support:{top:{},bottom:{basic:{...route}}}},...extra});
+    return {p,result:()=>calculate(p),svg:()=>global.EC2Drawing.svg(calculate(p))};
+  };
+  const free=make('free');
+  let svg=free.svg();
+  assert.match(svg,/data-shape="bend90" data-edge="free" data-start-x="40" data-end-x="176" data-sweep="1"/);
+  assert.match(svg,/a [\d.]+ [\d.]+ 0 0 1 [\d.]+ [\d.]+/);
+  assert.match(svg,/L₂ = 60 mm · R = 46 mm/);
+  assert.match(svg,/D trzpienia = 80 mm/);
+  const freePath=svg.match(/<path data-shape="bend90"[^>]+ d="([^"]+)"/)[1];
+  const arcNumbers=freePath.match(/a ([\d.]+) [\d.]+ 0 0 1 ([\d.]+) ([\d.]+)/);
+  assert.ok(arcNumbers);
+  close(Number(arcNumbers[1]),Number(arcNumbers[2]));
+  close(Number(arcNumbers[2]),Number(arcNumbers[3]));
+  free.p.geometry.free.bottom.basic.direction='up';
+  svg=free.svg();
+  assert.match(svg,/data-shape="bend90" data-edge="free" data-start-x="40" data-end-x="176" data-sweep="0"/);
+  const support=make('support');
+  support.p.geometry.support.bottom.basic.direction='up';
+  svg=support.svg();
+  assert.match(svg,/data-shape="bend90" data-edge="support" data-start-x="40" data-end-x="176" data-sweep="1"/);
+  assert.match(svg,/zakres \[-25; 275\] mm/);
+  assert.ok(!svg.includes('data-start-x="0"'),'the SVG must not replace the input start with a default');
+  const incomplete=make('free',{ringHeight:null});
+  incomplete.p.geometry.free.bottom.basic.centerY=null;
+  svg=incomplete.svg();
+  assert.match(svg,/Brak danych trasy — nie narysowano geometrii/);
+  assert.doesNotMatch(svg,/<path data-shape="bend90"/);
+  const failed=make('free');
+  failed.p.geometry.free.bottom.basic.envelope='fail';
+  const failedResult=failed.result();
+  assert.equal(failedResult.edges[0].layers[1].detail[0].status,FAIL);
+  svg=global.EC2Drawing.svg(failedResult);
+  assert.match(svg,/data-shape="bend90"[^>]+stroke="#b42318"/);
+  assert.match(svg,/NIE SPEŁNIA/);
+  const failedStraight=make('free',{ringWidth:500});
+  failedStraight.p.geometry.free.bottom.basic={shape:'straight',startOffset:40,centerY:100,straight:300,envelope:'fail'};
+  const straightResult=failedStraight.result();
+  assert.equal(straightResult.edges[0].layers[1].detail[0].status,FAIL,'complete straight envelope fail is honored');
+  assert.match(global.EC2Drawing.svg(straightResult),/data-shape="straight"[^>]+stroke="#b42318"/);
+  const straightMissingStirrups=make('free',{stirrupDiameter:null});
+  straightMissingStirrups.p.geometry.free.bottom.basic={shape:'straight',startOffset:20,centerY:100,straight:100};
+  const missingStirrupResult=straightMissingStirrups.result();
+  const item=missingStirrupResult.edges[0].layers[1].detail[0];
+  assert.equal(item.pathModel.stirrupClear,null);
+  assert.equal(item.pathModel.longitudinalFits,null);
+  assert.equal(missingStirrupResult.edges[0].geometry.find(x=>x.title.includes('obwiednia założonych strzemion wzdłużna')).value,null);
+});
+
 test('simple-span geometry rejects inconsistent UDL reference inference', () => {
   const p = scenario(fixture.supported_edge_scenarios[0]);
   Object.assign(p, { ln: 3800, leff: 4000, wall: 200, otherSupport: 200, udl: true, V: null });
@@ -390,6 +445,11 @@ test('90-degree bend geometry checks both directions, swept margins, length and 
   assert.equal(negativeOffset.result().status,REVIEW);
   const unknown=make('down',{centerY:null});
   assert.equal(unknown.result().status,REVIEW);
+  const topWithoutRingHeight=make('down',{centerY:30});
+  topWithoutRingHeight.p.ringHeight=null;
+  const topMargin=topWithoutRingHeight.result();
+  assert.equal(topMargin.status,FAIL);
+  assert.equal(topMargin.pathModel.concreteMargins[2],-1);
   const noPosition=make(undefined,{centerY:null,startOffset:null,straight:10,tail:10});
   const independentLength=noPosition.result();
   assert.equal(independentLength.status,FAIL);

@@ -31,6 +31,13 @@ async function run() {
     const fixture = {...structuredClone(defaults), edges:['free'], freeModel:true, sameStress:true, simple:true,
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
+    fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
+    const down={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
+    fixture.geometry.free.bottom.basic={...down};
+    fixture.geometry.free.top.basic={shape:'straight',startOffset:40,centerY:40,straight:150};
+    fixture.geometry.free.top.added={shape:'straight',startOffset:40,centerY:50,straight:150};
+    fixture.geometry.support.bottom.basic={...down,direction:'up',centerY:220};
+    fixture.geometry.support.top.basic={shape:'straight',startOffset:40,centerY:40,straight:150};
     async function importData(input) {
       await page.locator('#load').setInputFiles({name:'input.json',mimeType:'application/json',
         buffer:Buffer.from(JSON.stringify({version:1,input}))});
@@ -40,7 +47,7 @@ async function run() {
     }
     await importData(fixture);
     assert.match(await page.locator('#summary').innerText(),/360/);
-    await page.locator('#results').screenshot({path:path.join(out,'free-edge.png')});
+    await page.locator('#drawing svg').screenshot({path:path.join(out,'free-edge.png')});
     const popupEvent = page.waitForEvent('popup');
     await page.locator('#details').click();
     const popup = await popupEvent;
@@ -57,7 +64,10 @@ async function run() {
       return fs.readFile(await item.path());
     };
     assert.match((await downloaded('html')).toString(),/<math/);
-    assert.match((await downloaded('svg')).toString(),/xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    const freeSvg=(await downloaded('svg')).toString();
+    assert.match(freeSvg,/xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    assert.match(freeSvg,/data-shape="bend90" data-edge="free"/);
+    assert.match(freeSvg,/data-sweep="1"/);
     const png=await downloaded('png');
     assert.equal(png.subarray(1,4).toString(),'PNG');
     assert.equal(png.readUInt32BE(16),1080);
@@ -69,7 +79,12 @@ async function run() {
     await importData({...json.input,edges:['support']});
     assert.match(await page.locator('#summary').innerText(),/120/);
     assert.match(await popup.locator('main').innerText(),/4 Podpora skrajna/);
-    await page.locator('#results').screenshot({path:path.join(out,'supported-edge.png')});
+    const supportSvg=(await downloaded('svg')).toString();
+    assert.match(supportSvg,/data-shape="bend90" data-edge="support"/);
+    assert.match(supportSvg,/data-sweep="1"/);
+    assert.match(supportSvg,/zakres \[-25; 275\] mm/);
+    assert.match(supportSvg,/EN 1992-1-1:2004/);
+    await page.locator('#drawing svg').screenshot({path:path.join(out,'supported-edge.png')});
     await page.setViewportSize({width:390,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     await page.getByLabel('Grubość h [mm]').fill('30');
@@ -77,6 +92,18 @@ async function run() {
     assert.match(await popup.locator('body').innerText(),/Oblicz ponownie/);
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#message').innerText(),/otulin/);
+    const incomplete={...structuredClone(json.input),edges:['support']};
+    incomplete.geometry.support.bottom.basic.centerY=null;
+    await importData(incomplete);
+    const incompleteSvg=(await downloaded('svg')).toString();
+    assert.match(incompleteSvg,/Brak danych trasy — nie narysowano geometrii/);
+    assert.doesNotMatch(incompleteSvg,/<path data-shape="bend90" data-edge="support"/);
+    const failed={...structuredClone(json.input),edges:['support']};
+    failed.geometry.support.bottom.basic.envelope='fail';
+    await importData(failed);
+    const failedSvg=(await downloaded('svg')).toString();
+    assert.match(failedSvg,/data-shape="bend90" data-edge="support"[^>]+stroke="#b42318"/);
+    assert.match(failedSvg,/NIE SPEŁNIA/);
     assert.deepEqual(errors,[]);
     console.log('Offline Chromium: formularz, raport, JSON, HTML/SVG/PNG, widok mobilny i walidacja przeszły. Zrzuty: '+out);
   } finally { await browser.close(); server.close(); }
