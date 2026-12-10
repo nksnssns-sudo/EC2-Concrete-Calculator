@@ -8,7 +8,12 @@
   const select = (key,label,options) => [key,label,'select',options];
   const nums = fields => fields.map(([key,label]) => numberField(key,label));
   const controls = [];
-  let result = null, reportWindow = null;
+  let result = null, reportWindow = null, previousDirection = defaults.direction;
+  const directionScoped = new Set([
+    'ln','bearing1','bearing2','otherSupport','leff','leffMode','Mspan','Msupport','V','N','T','spanArea',
+    'FfreeTop','FfreeBottom','FsupportTop','FsupportBottom','dTop','dMin','zTop','zBottom','shift',
+    'top.phi','top.spacing','top.axis','top.present','bottom.phi','bottom.spacing','bottom.axis','bottom.present'
+  ]);
   const get = (obj,key) => key.split('.').reduce((value,part) => value?.[part],obj);
   function put(obj,key,value) {
     const parts = key.split('.');
@@ -120,6 +125,7 @@
       if (type === 'checkbox') control.checked = value === true;
       else control.value = Array.isArray(value) ? value.join(' ') : value ?? '';
     }
+    previousDirection=input.direction ?? defaults.direction;
   }
   function read() {
     const data = structuredClone(defaults);
@@ -300,11 +306,14 @@
     }
     const plan = input.plateWork === 'one-way' ? 'Jednokierunkowa — obliczenie Chodora: NIE DOTYCZY' :
       input.plateWork === 'corners' ? 'Podparcie punktowe w narożach' : 'Dwukierunkowa — podparta na obwodzie';
-    const planOptions=[['perimeter','230'],['corners','263'],['one-way','296']];
-    for(const [value,y] of planOptions) for(const node of svg.querySelectorAll('[y="'+y+'"], rect[x="513"][y="'+(Number(y)-20)+'"]')) {
+    const planOptions=[['perimeter','230','224'],['corners','263','257'],['one-way','296','290']];
+    for(const [value,y,circleY] of planOptions) {
+      for(const node of svg.querySelectorAll('[y="'+y+'"], rect[x="513"][y="'+(Number(y)-20)+'"]')) {
       node.dataset.fields='plateWork'; node.dataset.plateWork=value;
       if(node.tagName==='text') node.setAttribute('aria-label','Wybierz schemat: '+node.textContent);
-      if(node.tagName==='circle') node.setAttribute('fill',input.plateWork===value?'#1659ae':'white');
+      }
+      const circle=svg.querySelector('#plate-plan-chodor circle[cy="'+circleY+'"]');
+      if(circle) circle.setAttribute('fill',input.plateWork===value?'#1659ae':'white');
     }
     const selected=svg.querySelector('#plate-plan-chodor text[x="543"][y="230"]'); if(selected) selected.textContent=plan;
     const planNote=svg.querySelector('#plate-plan-chodor text[x="44"][y="163"]');
@@ -431,7 +440,22 @@
     syncInteractive();
     refreshReport();
   }
-  $('input').addEventListener('input',event => { if (event.target.id !== 'load') invalidate(); });
+  $('input').addEventListener('input',event => {
+    if (event.target.id === 'load') return;
+    const entry=controls.find(item=>item.control===event.target);
+    if (entry?.key === 'direction' && event.target.value !== previousDirection) {
+      for (const item of controls) if (directionScoped.has(item.key)) {
+        const fallback=get(defaults,item.key);
+        if (item.type === 'checkbox') item.control.checked=fallback === true;
+        else item.control.value=Array.isArray(fallback)?fallback.join(' '):fallback ?? '';
+      }
+      previousDirection=event.target.value;
+      invalidate();
+      $('message').textContent='Kierunek zmieniony: dane rozpiętości, zbrojenia i oddziaływań wyczyszczono. Potwierdź je osobno dla wybranego kierunku.';
+      return;
+    }
+    invalidate();
+  });
   $('interactive-diagram').addEventListener('click', event => {
     const callout = event.target.closest('[data-fields]');
     if (callout) { event.stopPropagation(); editCallout(callout); }
