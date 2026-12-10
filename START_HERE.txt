@@ -31,6 +31,15 @@ are global estimates only. It does not validate national-annex compliance or
 replace checks for shear, torsion, global stability, robustness, exposure, or
 the complete reinforcement detail.
 
+The primary SGU load source is “Od zbrojenia (odwrotnie)”. For a confirmed
+one-way, simply supported span with uniform loading, the program reuses the
+existing SGN span MRd and actual EC2 effective span, then derives pEd,lim,
+qk,lim, and pqp for the preliminary SGU estimate. Enter permanent load with
+explicit self-weight handling, the variable-load category, gamma factors,
+psi2, combination, and national-annex assumptions. Factors are never chosen
+automatically. “Znane obciążenia” retains direct and quasi-permanent Stage-A
+inputs. Multiple actions and unsupported models remain DO SPRAWDZENIA.
+
 Check every conditional assumption and all DO SPRAWDZENIA/NIE SPEŁNIA statuses.
 Geometry sketches are based on entered paths; a sketch does not confirm bar
 continuity, actual cage position, or absence of site clashes.

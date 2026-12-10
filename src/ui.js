@@ -52,6 +52,27 @@
     check('edges.free','A · Krawędź swobodna bez podpory'),check('edges.support','B · Podpora skrajna na ścianie'),
     select('direction','Kierunek',[['X','X'],['Y','Y']]),string('annex','Załącznik krajowy (oznaczenie i wydanie)')
   ],true);
+  group('Źródło obciążenia SGU',[
+    select('reverseLoad.mode','Tryb główny SGU',[
+      ['reverse','Od zbrojenia (odwrotnie)'],['known','Znane obciążenia (wstępny SGU)']
+    ]),
+    select('reverseLoad.zone','Strefa zbrojenia do MRd',[
+      ['','Wybierz strefę'],['span','Przęsło'],['support','Podpora']
+    ]),
+    select('reverseLoad.loadModel','Model obciążenia',[
+      ['','Wybierz model'],['uniform','Równomierne powierzchniowe'],['other','Inny / niepotwierdzony']
+    ])
+  ],true);
+  group('Odwrócona kombinacja EN 1990 · wymagane jawne dane',[
+    ...nums([['reverseLoad.gk','g_k [kN/m²]'],['reverseLoad.gsw','g_sw — ciężar własny [kN/m²]'],
+      ['reverseLoad.gammaG','γ_G'],['reverseLoad.gammaQ','γ_Q'],['reverseLoad.psi2','ψ₂ dla oddziaływania wiodącego']]),
+    select('reverseLoad.gkIncludesSelfWeight','Ciężar własny w g_k',[
+      ['','Wybierz'],['yes','Tak, zawarty w g_k'],['no','Nie, podaj g_sw osobno']
+    ]),
+    string('reverseLoad.category','Kategoria / opis oddziaływania Q'),
+    string('reverseLoad.combination','Przyjęta kombinacja EN 1990'),
+    string('reverseLoad.nationalAnnex','Załącznik krajowy / podstawa współczynników')
+  ]);
   const planGroup=group('Plan płyty — Chodor, wyłącznie informacyjnie',[
     select('plateWork','Schemat płyty',[['one-way','Jednokierunkowa — dwie przeciwległe krawędzie'],['perimeter','Dwukierunkowa — podparcie na obwodzie'],['corners','Podparcie punktowe w czterech narożach']]),
     ...nums([['lx','lₓ — wymiar X dla Chodora [mm]'],['ly','lᵧ — wymiar Y dla Chodora [mm]']])
@@ -121,6 +142,8 @@
     for (const {key,type,control} of controls) {
       const imported = get(input,key);
       let value = key.startsWith('edges.') ? input.edges.includes(key.slice(6)) : imported === undefined ? get(defaults,key) : imported;
+      if (key === 'reverseLoad.mode' && input.reverseLoad === undefined) value = 'known';
+      if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
       if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
       if (type === 'checkbox') control.checked = value === true;
       else control.value = Array.isArray(value) ? value.join(' ') : value ?? '';
@@ -162,6 +185,8 @@
         (type === 'number' || key === 'eta1' || key === 'kM') ? raw === '' ? null : Number(raw) : raw;
       put(data,key,value);
     }
+    data.reverseLoad.gkIncludesSelfWeight = data.reverseLoad.gkIncludesSelfWeight === 'yes' ? true :
+      data.reverseLoad.gkIncludesSelfWeight === 'no' ? false : null;
     data.sgu=readSgu();
     return data;
   }
@@ -179,6 +204,18 @@
       'Etap B: '+sgu.stageB+'. L/500 po montażu: wymaga historii i przyrostu po instalacji; nie wyznaczono.'];
     if(sgu.errors?.length) lines.push('Błędy danych SGU: '+sgu.errors.join(' '));
     lines.push(...sgu.notes);
+    node.textContent=lines.join('\n');
+  }
+  function renderReverseLoad(reverse) {
+    const node=$('reverse-load-result'); if(!node)return;
+    if(!reverse) { node.textContent=''; return; }
+    const lines=[
+      'Od zbrojenia (odwrotnie) · '+reverse.status,
+      'M_Rd = '+valueText(reverse.mRd)+' kN·m/m; l_eff,EC2 = '+valueText(reverse.leff)+' mm; p_Ed,lim = '+valueText(reverse.pEdLim)+' kN/m².',
+      'g_k,total = '+valueText(reverse.permanentLoad?.gTotal)+' kN/m²; q_k,lim = '+valueText(reverse.qkLim)+' kN/m²; p_qp = '+valueText(reverse.pqp)+' kN/m².'
+    ];
+    if(reverse.errors?.length) lines.push('Kontrole / błędy: '+reverse.errors.join(' '));
+    lines.push(...(reverse.limitations||[]));
     node.textContent=lines.join('\n');
   }
   function renderInteractive(input = read(), calculated = null) {
@@ -488,6 +525,7 @@
   function invalidate() {
     result = null;
     $('results').hidden = true;
+    renderReverseLoad(null);
     const sguResult=$('sgu-result'); if(sguResult) sguResult.textContent='Dane zmienione. Oblicz ponownie, aby wyświetlić wynik wstępny.';
     $('message').textContent = 'Dane zmienione. Oblicz ponownie.';
     syncInteractive();
@@ -527,7 +565,25 @@
       result = null;
       $('results').hidden = true;
     } else {
-      result.sgu=EC2.calculateSgu(result.input,input.sgu);
+      if(input.reverseLoad.mode==='reverse') {
+        const reverse=input.reverseLoad;
+        result.reverseLoad=EC2ReverseLoad.calculateReverseLoad({
+          sgnInput:result.input,
+          model:{plateWork:result.input.plateWork,direction:result.input.direction,zone:reverse.zone,
+            support:result.input.simple?'simply-supported':'',load:reverse.loadModel},
+          combination:{gk:reverse.gk,gkIncludesSelfWeight:reverse.gkIncludesSelfWeight,gsw:reverse.gsw,
+            gammaG:reverse.gammaG,gammaQ:reverse.gammaQ,combination:reverse.combination,nationalAnnex:reverse.nationalAnnex,
+            actions:[{category:reverse.category,role:'leading',psi2:reverse.psi2}]}
+        });
+        result.sgu=EC2.calculateSgu(result.input,{...input.sgu,loadMode:'combination',
+          gk:reverse.gk,gkIncludesSelfWeight:reverse.gkIncludesSelfWeight,gsw:reverse.gsw,
+          actions:[{qk:result.reverseLoad.qkLim,psi2:reverse.psi2}]});
+        renderReverseLoad(result.reverseLoad);
+      } else {
+        result.reverseLoad=null;
+        result.sgu=EC2.calculateSgu(result.input,input.sgu);
+        renderReverseLoad(null);
+      }
       $('message').textContent = 'Obliczenia zaktualizowane.';
       $('summary').innerHTML = EC2Report.summary(result);
       $('drawing').innerHTML = EC2Drawing.svg(result);

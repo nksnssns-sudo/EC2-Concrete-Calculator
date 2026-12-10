@@ -101,6 +101,11 @@
     };
   }
 
+  /**
+   * Combine the validated span resistance with one explicit EN 1990 G/Q case.
+   * Returns pEdLim, qkLim and pqp; all non-bending structural criteria remain
+   * REVIEW. Unsupported or incomplete scenarios suppress qkLim and pqp.
+   */
   function calculateReverseLoad({ sgnInput, model, combination } = {}) {
     const resistance = calculateReverseResistance(sgnInput, model);
     const errors = [];

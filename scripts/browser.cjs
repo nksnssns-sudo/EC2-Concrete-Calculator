@@ -15,7 +15,7 @@ async function run() {
     try { await fs.access(candidate); executablePath=candidate; break; } catch {}
   }
   const browser = await chromium.launch({...(executablePath?{executablePath}:{}),args:['--no-sandbox']});
-  const files = ['/index.html','/style.css','/src/core.js','/src/drawing.js','/src/report.js','/src/template.js','/src/ui.js'];
+  const files = ['/index.html','/style.css','/src/core.js','/src/reverse-load.js','/src/drawing.js','/src/report.js','/src/template.js','/src/ui.js'];
   const server = http.createServer(async (req,res) => {
     if (!files.includes(req.url)) { res.writeHead(404).end(); return; }
     const ext = path.extname(req.url);
@@ -34,7 +34,8 @@ async function run() {
     context.on('page', tab => tab.on('pageerror', error => errors.push(error.message)));
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin+'/index.html');
-    const fixture = {...structuredClone(defaults), edges:['free'], leffMode:'manual', freeModel:true, sameStress:true, simple:true,
+    assert.equal(await page.getByLabel('Tryb główny SGU').inputValue(),'reverse','reverse-load mode is the primary default');
+    const fixture = {...structuredClone(defaults), reverseLoad:{...structuredClone(defaults.reverseLoad),mode:'known'}, edges:['free'], leffMode:'manual', freeModel:true, sameStress:true, simple:true,
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
     fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
@@ -62,9 +63,10 @@ async function run() {
       return fs.readFile(await item.path());
     };
     const legacy={...structuredClone(fixture)};
-    for (const key of ['leffMode','bearing1','bearing2','lx','ly','plateWork','lGeom','freeLd','freeExtension']) delete legacy[key];
+    for (const key of ['leffMode','bearing1','bearing2','lx','ly','plateWork','lGeom','freeLd','freeExtension','reverseLoad']) delete legacy[key];
     await importData(legacy);
     assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
+    assert.equal(await page.getByLabel('Tryb główny SGU').inputValue(),'known','legacy JSON retains the known-load Stage-A path');
     assert.equal(await page.getByLabel('Grubość h [mm]').inputValue(),String(fixture.h));
     await importData(fixture);
     assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','inactive B edge has no stale extension dimension');
@@ -264,6 +266,25 @@ async function run() {
     const failedSvg=(await downloaded('svg')).toString();
     assert.match(failedSvg,/data-shape="bend90" data-edge="support"[^>]+stroke="#b42318"/);
     assert.match(failedSvg,/NIE SPEŁNIA/);
+
+    const reverseFixture={...structuredClone(fixture),edges:['support'],plateWork:'one-way',direction:'X',simple:true,
+      leffMode:'auto',ln:3760,bearing1:250,bearing2:250,ringWidth:250,wall:250,wallOffset:0,
+      reverseLoad:{mode:'reverse',zone:'span',loadModel:'uniform',category:'obciążenie użytkowe',gk:6.5,
+        gkIncludesSelfWeight:true,gsw:null,gammaG:1.35,gammaQ:1.5,psi2:.3,combination:'6.10',nationalAnnex:'jawne założenie testowe'},
+      sgu:{loadMode:'direct',pqp:null,ecm:31000,ecmReason:'badania materiałowe',phi:2,fctEff:2.6,
+        limitLength:4000,limitReason:'rzeczywista rozpiętość',limitConfirmed:true}};
+    await importData(reverseFixture);
+    assert.match(await page.locator('#reverse-load-result').innerText(),/p_Ed,lim = 24,786/);
+    assert.match(await page.locator('#reverse-load-result').innerText(),/q_k,lim = 10,674/);
+    assert.match(await page.locator('#reverse-load-result').innerText(),/p_qp = 9,702/);
+    assert.match(await page.locator('#sgu-result').innerText(),/p_qp = .*9[,.]702/,'reverse-load pqp feeds the existing SGU Stage-A calculation');
+    await page.locator('#details').click();
+    assert.match(await popup.locator('main').innerText(),/Granica obciążenia od zbrojenia/);
+    assert.match(await popup.locator('main').innerText(),/q_k,lim/);
+    assert.ok(await popup.locator('#r7 a[href="#r2r.4"]').count()>0,'reverse-load report operations have nested clickable links');
+    const reverseHtml=(await downloaded('html')).toString();
+    assert.match(reverseHtml,/p_Ed,lim = 8 m_Rd \/ l_eff²/);
+    assert.match(reverseHtml,/Granica obciążenia od zbrojenia/);
     assert.deepEqual(errors,[]);
     const extracted=await fs.mkdtemp(path.join(os.tmpdir(),'ec2-offline-'));
     let offlineServer;

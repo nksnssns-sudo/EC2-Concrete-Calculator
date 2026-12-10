@@ -4,7 +4,8 @@
   const { svg, title, layerName, esc } = root.EC2Drawing;
   const sections = [
     ['1','Dane wejściowe'], ['2','Podstawa normowa i założenia'], ['3','Krawędź swobodna'],
-    ['4','Podpora skrajna'], ['5','Zestawienie wyników'], ['6','Wnioski'], ['7','Spis treści'], ['8','Źródła']
+    ['2r','Granica obciążenia od zbrojenia'], ['4','Podpora skrajna'], ['5','Zestawienie wyników'],
+    ['6','Wnioski'], ['7','Spis treści'], ['8','Źródła']
   ];
   const sources = [
     ['EN 1990:2002+A1:2005', 'https://eurocodes.jrc.ec.europa.eu/showpage.php?id=133'],
@@ -40,7 +41,7 @@
       (result.input.mode === 'resistance' ? 'M_ref' : 'M_Ed,max') + ' <strong>' + n(result.Mref === null ? null : result.Mref / 1e6) +
       ' kN·m/m</strong></p><div class="table-scroll"><table><thead><tr><th>Węzeł / warstwa</th><th>A_s ułożone / wymagane [mm²/m]</th>' +
       '<th>Pręt dodatkowy / krok [mm]</th><th>Rozstaw wynikowy [mm]</th><th>l_bd [mm]</th><th>Status warstwy</th></tr></thead><tbody>' +
-      rows + '</tbody></table></div>' + (result.sgu ? '<section><h3>SGU — wstępna ocena ugięcia</h3><p><strong>'+esc(result.sgu.scope)+' · '+esc(result.sgu.status)+'</strong></p><p>w_I = '+n(result.sgu.w)+' mm; w_lim,250 = '+n(result.sgu.w250)+' mm; L_eq = '+n(result.sgu.length)+' mm. Etap B: '+esc(result.sgu.stageB)+'.</p></section>' : '') + result.edges.map(edge => '<p><strong>' +
+      rows + '</tbody></table></div>' + (result.reverseLoad ? '<section><h3>Od zbrojenia (odwrotnie) · '+esc(result.reverseLoad.status)+'</h3><p>M_Rd = '+n(result.reverseLoad.mRd)+' kN·m/m; p_Ed,lim = '+n(result.reverseLoad.pEdLim)+' kN/m²; q_k,lim = '+n(result.reverseLoad.qkLim)+' kN/m²; p_qp = '+n(result.reverseLoad.pqp)+' kN/m².</p></section>' : '') + (result.sgu ? '<section><h3>SGU — wstępna ocena ugięcia</h3><p><strong>'+esc(result.sgu.scope)+' · '+esc(result.sgu.status)+'</strong></p><p>w_I = '+n(result.sgu.w)+' mm; w_lim,250 = '+n(result.sgu.w250)+' mm; L_eq = '+n(result.sgu.length)+' mm. Etap B: '+esc(result.sgu.stageB)+'.</p></section>' : '') + result.edges.map(edge => '<p><strong>' +
         title(edge) + ' · ' + edge.status + '</strong></p>').join('');
   }
 
@@ -69,6 +70,7 @@
     const tocItems = [
       '<li><a href="#r1">1 Dane wejściowe</a></li>',
       '<li><a href="#r2">2 Podstawa normowa i założenia</a>'+tocLinks(result.common,'2')+'</li>',
+      ...(result.reverseLoad ? ['<li><a href="#r2r">2r Granica obciążenia od zbrojenia</a><ul>'+tocLinks(result.reverseLoad.operations,'2r')+'</ul></li>'] : []),
       ...(result.sgu ? ['<li><a href="#rsgu">SGU — wstępna ocena ugięcia</a><ul>'+tocLinks(result.sgu.operations,'sgu')+'</ul></li>'] : []),
       ...[...result.edges].sort((a,b)=>a.id.localeCompare(b.id)).map(tocEdge),
       '<li><a href="#r5">5 Zestawienie wyników</a></li>',
@@ -83,6 +85,9 @@
         esc(JSON.stringify(p,null,2)) + '</pre></details>') +
       section('2','<p>EN 1992-1-1:2004 · załącznik krajowy: '+esc(p.annex || 'nieokreślony')+
         '. Parametry liczbowe wpisuje użytkownik i sprawdza ich zgodność z załącznikiem.</p>' + operations(result.common,'2')) +
+      (result.reverseLoad ? section('2r','<p><strong>'+esc(result.reverseLoad.status)+'</strong> · '+esc(result.reverseLoad.model || 'Model niedostępny')+'</p>'+operations(result.reverseLoad.operations||[],'2r')+
+        (result.reverseLoad.errors?.length ? '<p><strong>Braki i ograniczenia danych:</strong> '+esc(result.reverseLoad.errors.join(' '))+'</p>' : '')+
+        '<ul>'+ (result.reverseLoad.limitations||[]).map(note=>'<li>'+esc(note)+'</li>').join('') +'</ul>') : '') +
       (result.sgu ? '<section id="rsgu"><h2>SGU — wstępna ocena ugięcia płyty · '+esc(result.sgu.status)+'</h2>'+operations(result.sgu.operations,'sgu')+'<ul>'+result.sgu.notes.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul></section>' : '') +
       edgeSections + section('5',summary(result) + svg(result)) +
       section('6','<p><strong>Wynik całościowy: '+esc(result.status)+'</strong></p>'+result.edges.map(edge => '<p><strong>'+title(edge)+' · '+edge.status+'</strong></p>').join('') +
