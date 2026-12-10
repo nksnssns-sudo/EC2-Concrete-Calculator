@@ -21,6 +21,10 @@ Read these files in order:
 6. `IMPACT_ANALYSIS.md` and `MAINTENANCE_RULES.md` — use during a change;
 7. `validate-dependency-map.cjs` and its test — static integrity only.
 
+Candidate deltas live beside the baseline map and never overwrite it. The first
+such record is `CANDIDATE_27836AD.md`; it distinguishes observed candidate
+paths, reused unit evidence and deferred browser evidence from final acceptance.
+
 Run `node --test review/dependencies/validate-dependency-map.test.cjs` from
 the repository root. This is deliberately not wired into CI yet. It validates
 the map, not numerical correctness, completeness, normative applicability or
