@@ -206,6 +206,11 @@ async function run() {
     assert.match(await page.locator('#span-formula text:nth-of-type(3)').textContent(),/sprzeczna; składnik nieprzyjęty/,'conflicting manual t2 is withheld from core span components');
     assert.match(await page.locator('#span-formula text:nth-of-type(4)').textContent(),/brak danych/,'conflicting t2 does not produce a displayed automatic span');
     await importData(derivedSupport);
+    await importData({...structuredClone(derivedSupport),wallOffset:250});
+    const zeroOverlapLabel=await page.locator('#span-formula text:nth-of-type(1)').textContent();
+    assert.match(zeroOverlapLabel,/b_overlap.*0 mm.*NIE SPEŁNIA.*t₂ nieprzyjęte/,'zero auto-overlap is shown as failed geometry, not an adopted t2');
+    assert.doesNotMatch(zeroOverlapLabel,/t₂ = b_overlap/,'a checked confirmation cannot adopt zero-width support');
+    await importData(derivedSupport);
     await page.getByRole('button',{name:'Potwierdź propozycję zasięgu B'}).click();
     assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 830 mm · potwierdzona/);
     assert.match(await page.locator('#span-effective-field-1').textContent(),/l_eff,auto wg §5\.3\.2\.2 = 4105 mm/);

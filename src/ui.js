@@ -503,9 +503,12 @@
     }
     const t2=calculated?.input?.bearing2 ?? null;
     const overlap=calculated?.supportGeometry?.overlap;
-    putText('span-formula',input.bearing2Mode==='auto-overlap'
-      ? overlap ? 't₂ = '+overlap.formula+' = '+overlap.substitution+' mm'+(input.secondSupportConfirmed?' · B potwierdzone':' · potwierdź B') : 't₂ = brak danych'
-      : 't₂ ręczne = '+valueText(t2)+' mm');
+    const acceptedAutoT2=Number.isFinite(calculated?.derivedBearing2);
+    const autoT2Text=!overlap?'b_overlap = brak danych · DO SPRAWDZENIA · t₂ nieprzyjęte'
+      : acceptedAutoT2?'t₂ = '+overlap.formula+' = '+overlap.substitution+' mm · B potwierdzone'
+        : overlap.status==='NIE SPEŁNIA'?overlap.formula+' = '+overlap.substitution+' mm · NIE SPEŁNIA · t₂ nieprzyjęte'
+          : overlap.formula+' = '+overlap.substitution+' mm · t₂ nieprzyjęte · potwierdź B';
+    putText('span-formula',input.bearing2Mode==='auto-overlap' ? autoT2Text : 't₂ ręczne = '+valueText(t2)+' mm');
     const supportGeometry=calculated?.supportGeometry;
     const anchorageFormula1=svg.querySelector('#span-formula text:nth-of-type(2)');
     if(anchorageFormula1) anchorageFormula1.textContent=supportGeometry
