@@ -64,9 +64,10 @@
       }
     }
   }
-  function fields(items) {
+  function fields(items,numbered=false) {
     const grid = document.createElement('div');
     grid.className = 'grid';
+    let fieldNumber=0;
     for (const [key,label,type,opts] of items) {
       const row = document.createElement('label');
       const control = document.createElement(type === 'select' ? 'select' : 'input');
@@ -74,19 +75,26 @@
       else control.type = type === 'list' ? 'text' : type;
       if (type === 'number') control.step = 'any';
       if (key === 'b') { control.readOnly = true; control.setAttribute('aria-readonly','true'); control.classList.add('auto-calculated'); }
-      row.className = type === 'checkbox' ? 'check' : '';
-      row.append(...(type === 'checkbox' ? [control,label] : [label,control]));
+      row.className = [type === 'checkbox' ? 'check' : '',numbered?'numbered-field':''].filter(Boolean).join(' ');
+      let caption=label;
+      if(numbered) {
+        caption=document.createElement('span'); caption.className='field-caption';
+        const number=document.createElement('span'); number.className='field-number'; number.setAttribute('aria-hidden','true');
+        number.textContent=String(++fieldNumber);
+        caption.append(number,document.createTextNode(label));
+      }
+      row.append(...(type === 'checkbox' ? [control,caption] : [caption,control]));
       grid.append(row);
       controls.push({key,type,control});
     }
     return grid;
   }
-  function group(title,items,open = false,parent = $('fields')) {
+  function group(title,items,open = false,parent = $('fields'),numbered=false) {
     const detail = document.createElement('details');
     detail.open = open;
     const caption = document.createElement('summary');
     caption.textContent = title;
-    detail.append(caption,fields(items));
+    detail.append(caption,fields(items,numbered));
     parent.append(detail);
     return detail;
   }
@@ -152,7 +160,7 @@
         check(key+'.present',side+' · pręty dochodzą do przekroju zakotwienia')];
     }),
     string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice [mm], rozdziel spacjami','list']
-  ],true);
+  ],true,$('fields'),true);
   function addAutoDisplay(key,label) {
     const source=controls.find(item=>item.key===key);
     const row=document.createElement('label');
