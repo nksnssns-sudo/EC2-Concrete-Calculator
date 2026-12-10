@@ -150,15 +150,21 @@ function optionalShrinkage(value, label, errors, limitations) {
   return { epsilonCs: value.epsilonCs, source: String(value.source) };
 }
 
-function incrementalHistory(history, errors, limitations) {
+function incrementalHistory(history, limitations) {
   if (history === null || history === undefined) return { status: NA, reason: 'Brak historii po wykonaniu elementów wrażliwych.' };
   if (history.confirmed !== true || !String(history.source || '').trim()) {
     limitations.push('Historia do L/500 nie została potwierdzona.');
     return { status: REVIEW, reason: 'Potwierdź historię i źródło danych.' };
   }
-  const service = serviceData(errors, { pqp: history.incrementalPqp, phi: history.phi, duration: history.duration }, ' przyrostu');
-  const shrinkage = optionalShrinkage({ epsilonCs: history.epsilonCs, source: history.source }, ' przyrostu', errors, limitations);
-  return { status: errors.length ? REVIEW : REVIEW, service, shrinkage, source: history.source };
+  const historyErrors = [];
+  const service = serviceData(historyErrors, { pqp: history.incrementalPqp, phi: history.phi, duration: history.duration }, ' przyrostu');
+  const shrinkage = optionalShrinkage({ epsilonCs: history.epsilonCs, source: history.source }, ' przyrostu', historyErrors, []);
+  if (historyErrors.length) {
+    const reason = historyErrors.join(' ');
+    limitations.push(`L/500 nie wyznaczono: ${reason}`);
+    return { status: REVIEW, reason };
+  }
+  return { status: REVIEW, service, shrinkage, source: history.source };
 }
 
 function slendernessCheck(input, section, length, limitations) {
@@ -205,7 +211,7 @@ function calculateDeflection(input = {}) {
   const l250Status = main.total === null || w250 === null || !limitConfirmed ? REVIEW : Math.abs(main.total) <= w250 ? PASS : FAIL;
   if (!limitConfirmed || w250 === null) limitations.push('L/250 wymaga potwierdzonej rzeczywistej długości odniesienia.');
 
-  const history = incrementalHistory(input.history, errors, limitations);
+  const history = incrementalHistory(input.history, limitations);
   let increment = null;
   if (history.service && history.shrinkage && !errors.length) increment = response(section, length, history.service, history.shrinkage, segments, errors);
   const w500 = known(limitLength) && limitLength > 0 ? limitLength / 500 : null;
@@ -248,4 +254,7 @@ function calculateDeflection(input = {}) {
   };
 }
 
-module.exports = { calculateDeflection, PASS, FAIL, REVIEW, NA };
+const api = { calculateDeflection, PASS, FAIL, REVIEW, NA };
+
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+if (typeof globalThis !== 'undefined') globalThis.EC2Deflection = api;
