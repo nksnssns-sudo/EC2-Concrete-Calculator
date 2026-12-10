@@ -7,6 +7,9 @@
   const steelArea = bar => density(bar.spacing) * area(bar.phi);
   const number = value => known(value) ? new Intl.NumberFormat('pl-PL', { maximumSignificantDigits: 9, useGrouping: false }).format(value) : 'brak danych';
   const ec = clause => 'EN 1992-1-1:2004, ' + clause;
+  const barAxisMode = bar => bar.axisMode ?? (known(bar.axis) ? 'manual' : 'auto');
+  const barAxis = (p, bar) => barAxisMode(bar) === 'manual' ? (known(bar.axis) ? bar.axis : null) :
+    known(p.cover) && known(bar.phi) ? p.cover + bar.phi / 2 : null;
   const defaults = {
     edges: ['free', 'support'], mode: 'actions', annex: '', direction: 'X', concrete: 'C25/30', steel: 'B500',
     reverseLoad: {
@@ -20,7 +23,7 @@
       history: { confirmed: false, source: '', incrementalPqp: null, phi: null, duration: '', epsilonCs: null },
       slenderness: { limitLoverD: null, annex: '', source: '', asRequired: null }
     },
-    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: 0, stirrupDiameter: null, cover: 25, ln: null, leff: null, leffMode: 'auto', bearing1: null, bearing2: null, otherSupport: null,
+    h: 240, b: 1000, ringWidth: 250, ringHeight: null, wall: null, wallOffset: 0, stirrupDiameter: null, cover: 25, ln: null, leff: null, leffMode: 'auto', bearing1: null, bearing2: null, bearing2Mode: 'manual', secondSupportConfirmed: false, otherSupport: null,
     lx: null, ly: null, plateWork: 'perimeter', lGeom: null, freeLd: null, freeExtension: null,
     fck: 25, fctm: 2.6, fctk: 1.8, fyk: 500, Es: 200000, gc: 1.5, gs: 1.15, acc: 1, act: 1,
     eta1: 1, alphas: [1, 1, 1, 1, 1], aggregate: 16, round: 10, unify: true,
@@ -32,7 +35,7 @@
     noShearSteel: false, sameStress: false, useBlockZ: false, peak: true,
     Mspan: null, Msupport: null, V: null, N: null, T: null, spanArea: null,
     FfreeTop: null, FfreeBottom: null, FsupportTop: null, FsupportBottom: null, zTop: null, zBottom: null,
-    dTop: null, dMin: null, shift: null, extension: null, transverse: '',
+    dTop: null, dMin: null, shift: null, extension: null, extensionMode: 'proposal', extensionConfirmationFor: null, transverse: '',
     geometry: {
       free: { top: {}, bottom: {} },
       support: { top: {}, bottom: {} }
@@ -48,6 +51,10 @@
     check(p.b === 1000, 'Obsługiwane jest pasmo b = 1000 mm.');
     check(['one-way','perimeter','corners'].includes(p.plateWork ?? 'perimeter'), 'Wybierz prawidłowy schemat płyty.');
     check(['auto','manual'].includes(p.leffMode ?? 'manual'), 'Tryb l_eff musi być automatyczny lub ręczny.');
+    check(['auto-overlap','manual'].includes(p.bearing2Mode ?? 'manual'), 'Źródło t₂ musi być automatyczne lub ręczne.');
+    check(p.secondSupportConfirmed === undefined || typeof p.secondSupportConfirmed === 'boolean', 'Potwierdzenie tożsamości drugiego oparcia musi być logiczne.');
+    check(['proposal','manual'].includes(p.extensionMode ?? 'manual'), 'Źródło zasięgu B musi być propozycją lub ręczne.');
+    check(p.extensionConfirmationFor === undefined || p.extensionConfirmationFor === null || typeof p.extensionConfirmationFor === 'string', 'Potwierdzenie propozycji zasięgu B ma nieprawidłowy format.');
     for (const key of ['h', 'cover', 'fck', 'fctm', 'fctk', 'fyk', 'Es', 'gc', 'gs', 'acc', 'act', 'round', 'aggregate']) {
       check(known(p[key]) && p[key] > 0, key + ' musi być dodatnie.');
     }
@@ -93,14 +100,17 @@
     }
     for (const name of ['top', 'bottom']) {
       const bar = p[name];
+      const axisMode=bar ? barAxisMode(bar) : null;
+      const axis=bar ? barAxis(p,bar) : null;
+      check(['auto','manual'].includes(axisMode), 'Tryb osi zbrojenia musi być automatyczny lub ręczny ('+name+').');
       check(bar && known(bar.phi) && bar.phi > 0 && bar.phi <= 40 &&
         known(bar.spacing) && bar.spacing > bar.phi && bar.spacing <= 10000 &&
-        (bar.axis === null || (known(bar.axis) && bar.axis >= p.cover + bar.phi / 2)) &&
-        (bar.axis ?? p.cover + bar.phi / 2) + bar.phi / 2 + p.cover < p.h, 'Sprawdź położenie, Ø i rozstaw ' + name + '.');
+        (axis === null || axis >= p.cover + bar.phi / 2) &&
+        (axis === null || axis + bar.phi / 2 + p.cover < p.h), 'Sprawdź położenie, Ø i rozstaw ' + name + '.');
     }
     if (!errors.length) {
-      const offset = bar => bar.axis ?? p.cover + bar.phi / 2;
-      check(p.h - offset(p.top) - offset(p.bottom) - (p.top.phi + p.bottom.phi) / 2 >=
+      const topAxis=barAxis(p,p.top), bottomAxis=barAxis(p,p.bottom);
+      if(known(topAxis)&&known(bottomAxis)) check(p.h - topAxis - bottomAxis - (p.top.phi + p.bottom.phi) / 2 >=
         Math.max(20, p.aggregate + 5, p.top.phi, p.bottom.phi), 'Za mały prześwit między warstwami.');
     }
     check(Array.isArray(p.diameters) && p.diameters.every(x => known(x) && x >= 6 && x <= 40), 'Nieprawidłowa lista średnic.');
@@ -195,12 +205,12 @@
       const smax = 1000 * area(candidate) / delta;
       const clear = gap(candidate, s / 2);
       const opposite = bar === p.top ? p.bottom : p.top;
-      const axis = bar.axis ?? p.cover + candidate / 2;
-      const otherAxis = opposite.axis ?? p.cover + opposite.phi / 2;
-      const vertical = p.h - axis - otherAxis - (candidate + opposite.phi) / 2;
+      const axis = barAxisMode(bar)==='manual' ? bar.axis : p.cover + candidate / 2;
+      const otherAxis = barAxis(p,opposite);
+      const vertical = known(axis)&&known(otherAxis) ? p.h - axis - otherAxis - (candidate + opposite.phi) / 2 : null;
       const minimumAxis = p.cover + candidate / 2;
       const minimumVertical = Math.max(20, p.aggregate + 5, candidate, opposite.phi);
-      const fits = axis >= minimumAxis && vertical >= minimumVertical;
+      const fits = known(axis) && known(vertical) && axis >= minimumAxis && vertical >= minimumVertical;
       r.check('Otulina kandydata Ø' + candidate, 'y_dod', '≥', 'c_nom + φ_dod/2', axis, minimumAxis,
         'mm', source, 'Oś kandydata zachowuje nominalną otulinę.');
       r.check('Prześwit pionowy dla Ø' + candidate, 'a_v', '≥', 'a_min', vertical, minimumVertical,
@@ -475,6 +485,11 @@
   }
 
   const mergeStatus = list => list.includes(FAIL) ? FAIL : list.includes(REVIEW) ? REVIEW : PASS;
+  function extensionConfirmationKey(input) {
+    const fields = ['edges','direction','simple','partial','h','ln','leffMode','leff','bearing1','bearing2','bearing2Mode',
+      'secondSupportConfirmed','ringWidth','wall','wallOffset','lGeom','round'];
+    return JSON.stringify(fields.map(key => key === 'edges' ? [...(input.edges || [])].sort() : input[key] ?? null));
+  }
 
   const CHODOR = {
     perimeter: [[1,.712],[1.5,.878],[2,.932],[2.5,.969],[3,.985],[3.5,.992],[4,.996],[4.5,.998],[5,.999],[100,1]],
@@ -502,18 +517,83 @@
     if (errors.length) return { errors };
     const supportOverlap = [raw.wall, raw.ringWidth, raw.wallOffset].every(known)
       ? Math.max(0, Math.min(raw.ringWidth, raw.wallOffset + raw.wall) - Math.max(0, raw.wallOffset)) : null;
-    const supportBearingStatus = supportOverlap === null || !known(raw.bearing2) ? REVIEW :
-      Math.abs(raw.bearing2 - supportOverlap) <= 1e-10 * Math.max(1, Math.abs(supportOverlap)) ? PASS : FAIL;
-    const autoSpanCandidate = raw.edges.includes('support') && raw.simple && known(raw.ln) && known(raw.bearing1) && known(raw.bearing2)
-      ? raw.ln + Math.min(raw.h/2,raw.bearing1/2) + Math.min(raw.h/2,raw.bearing2/2) : null;
+    const bearing2Mode = raw.bearing2Mode ?? 'manual';
+    const identityConfirmed = raw.secondSupportConfirmed === true;
+    const derivedBearing2 = bearing2Mode === 'auto-overlap' && identityConfirmed && supportOverlap > 0 ? supportOverlap : null;
+    const appliedBearing2 = bearing2Mode === 'auto-overlap' ? derivedBearing2 : raw.bearing2;
+    const supportBearingStatus = supportOverlap === null || supportOverlap <= 0 || !known(appliedBearing2) ? (supportOverlap === 0 ? FAIL : REVIEW) :
+      Math.abs(appliedBearing2 - supportOverlap) <= 1e-10 * Math.max(1, Math.abs(supportOverlap)) ? PASS : FAIL;
+    const legacyOtherSupportStatus = !known(raw.otherSupport) || !known(appliedBearing2) ? NA :
+      Math.abs(raw.otherSupport - appliedBearing2) <= 1e-10 * Math.max(1, Math.abs(appliedBearing2)) ? NA : REVIEW;
+    const supportOverlapResult={value:supportOverlap,formula:'b_overlap = max(0; min(b_w; x_s + b_s) − max(0; x_s))',
+      substitution:'max(0; min('+n(raw.ringWidth)+'; '+n(raw.wallOffset)+' + '+n(raw.wall)+') − max(0; '+n(raw.wallOffset)+')) = '+n(supportOverlap),
+      status:supportOverlap===null?REVIEW:supportOverlap>0?PASS:FAIL,unit:'mm'};
+    const a1Candidate=known(raw.h)&&known(raw.bearing1)?Math.min(raw.h/2,raw.bearing1/2):null;
+    const a2Candidate=known(raw.h)&&known(appliedBearing2)?Math.min(raw.h/2,appliedBearing2/2):null;
+    const a1={value:a1Candidate,formula:'a₁ = min(h/2; t₁/2)',
+      substitution:'min('+n(raw.h)+'/2; '+n(raw.bearing1)+'/2) = '+n(a1Candidate),status:a1Candidate===null?REVIEW:PASS,unit:'mm'};
+    const a2Value=supportBearingStatus===FAIL?null:a2Candidate;
+    const a2={value:a2Value,formula:'a₂ = min(h/2; t₂/2)',
+      substitution:supportBearingStatus===FAIL?'geometria t₂ sprzeczna; składnik nieprzyjęty':
+        'min('+n(raw.h)+'/2; '+n(appliedBearing2)+'/2) = '+n(a2Value),
+      status:a2Value===null?(supportBearingStatus===FAIL?FAIL:REVIEW):supportBearingStatus,unit:'mm'};
+    const autoSpanCandidate = raw.edges.includes('support') && raw.simple && supportBearingStatus === PASS && known(raw.ln) && known(a1.value) && known(a2.value)
+      ? raw.ln + a1.value + a2.value : null;
     // A contradictory real support geometry must not be silently used as t₂.
     const autoSpan = supportBearingStatus === FAIL ? null : autoSpanCandidate;
+    const automaticSpan={value:autoSpan,formula:'l_eff,auto = l_n + a₁ + a₂',
+      substitution:n(raw.ln)+' + '+n(a1.value)+' + '+n(a2.value)+' = '+n(autoSpan),
+      status:autoSpan===null?(supportBearingStatus===FAIL?FAIL:REVIEW):supportBearingStatus,unit:'mm'};
     const leffMode = raw.leffMode ?? 'manual';
     const appliedSpan = leffMode === 'manual' ? raw.leff : autoSpan;
-    const p = { ...raw, leffMode, leff: appliedSpan };
+    const extensionMode = raw.extensionMode ?? (known(raw.extension) ? 'manual' : 'proposal');
+    const extensionRequired = raw.edges.includes('support') && raw.partial && known(appliedSpan) ? 0.2 * appliedSpan : null;
+    const extensionProposal = known(extensionRequired) ? Math.ceil(extensionRequired / raw.round) * raw.round : null;
+    const expectedExtensionConfirmation = extensionConfirmationKey({ ...raw, bearing2: appliedBearing2, leffMode, leff: appliedSpan });
+    const extensionConfirmed = extensionMode === 'proposal' && known(extensionProposal) && raw.extensionConfirmationFor === expectedExtensionConfirmation;
+    const adoptedExtension = extensionMode === 'manual' ? raw.extension : extensionConfirmed ? extensionProposal : null;
+    const axes = {};
+    const withAxes = {};
+    for (const [key,symbol] of [['top','g'],['bottom','d']]) {
+      const source=barAxisMode(raw[key]), value=barAxis(raw,raw[key]);
+      axes[key]={value,source,formula:source==='auto'?'y_'+symbol+' = c_nom + φ_'+symbol+'/2':'y_'+symbol+' = y_'+symbol+',actual',
+        substitution:source==='auto'?n(raw.cover)+' + '+n(raw[key].phi)+'/2 = '+n(value):known(value)?n(value)+' (dana ręczna)':'brak podanej osi ręcznej',
+        status:known(value)?PASS:REVIEW,unit:'mm'};
+      withAxes[key]={...raw[key],axisMode:source,axis:value};
+    }
+    const barGeometry = {};
+    for (const [key,symbol] of [['top','g'],['bottom','d']]) {
+      const bar=withAxes[key], y=axes[key].value;
+      const d=known(raw.h)&&known(y)?raw.h-y:null;
+      const As=known(bar.phi)&&bar.phi>0&&known(bar.spacing)&&bar.spacing>0?steelArea(bar):null;
+      barGeometry[key]={axis:axes[key],d:{value:d,formula:'d_'+symbol+' = h − y_'+symbol,
+        substitution:n(raw.h)+' − '+n(y)+' = '+n(d),status:known(d)?PASS:REVIEW,unit:'mm'},
+        steelArea:{value:As,formula:'A_s,'+symbol+' = πφ_'+symbol+'²/4 · 1000/s_'+symbol,
+          substitution:'π × '+n(bar.phi)+'²/4 × 1000/'+n(bar.spacing)+' = '+n(As),
+          status:known(As)?PASS:REVIEW,unit:'mm²/m'}};
+    }
+    const p = { ...raw, bearing2Mode, bearing2: appliedBearing2, leffMode, leff: appliedSpan, extensionMode,
+      extension: adoptedExtension, extensionProposal, extensionRequired, extensionConfirmed, top:withAxes.top, bottom:withAxes.bottom };
     const chord = chodor(raw);
     const common = recorder();
     let spanGeometry = REVIEW;
+    for(const [key,name] of [['top','górne'],['bottom','dolne']]) common.step('Oś prętów '+name,
+      axes[key].formula,axes[key].substitution,axes[key].value,'mm','Geometria zbrojenia',
+      axes[key].source==='auto'?'Oś automatyczna od lica najbliższej powierzchni. Ø strzemion nie jest dodawana do osi pręta.':'Oś rzeczywista podana ręcznie; zachowuje wartość niezależnie od c_nom i średnicy.',
+      {status:axes[key].status,conclusion:axes[key].status===PASS?(axes[key].source==='auto'?'Oś wyznaczono automatycznie.':'Użyto rzeczywistej osi ręcznej.'):'Brak ręcznej osi; wynik zależny od niej pozostaje DO SPRAWDZENIA.'});
+    for(const [key,name] of [['top','górnego'],['bottom','dolnego']]) {
+      common.step('Wysokość użyteczna d '+name,barGeometry[key].d.formula,barGeometry[key].d.substitution,
+        barGeometry[key].d.value,'mm','Geometria zbrojenia','Wartość wyznaczona z grubości płyty i osi pręta z kanonicznego wyniku geometrii.',{status:barGeometry[key].d.status});
+      common.step('Pole stali A_s '+name,barGeometry[key].steelArea.formula,barGeometry[key].steelArea.substitution,
+        barGeometry[key].steelArea.value,'mm²/m','Geometria zbrojenia','Pole prętów w paśmie 1000 mm, wyznaczone z rzeczywistych φ i s.',{status:barGeometry[key].steelArea.status});
+    }
+    if (known(raw.otherSupport)) common.step('Legacyjne t₂ — pole zachowane, nieużywane',
+      'otherSupport ≟ t₂', n(raw.otherSupport)+' ≟ '+n(appliedBearing2), null, 'mm', 'Dane JSON v1 / kontrola spójności',
+      'Wartość legacy zachowana bez przypisania do geometrii t₂. Różnica wymaga sprawdzenia źródła; pola nie są utożsamiane.', {
+        status: legacyOtherSupportStatus,
+        conclusion: legacyOtherSupportStatus === REVIEW ? 'Legacyjne otherSupport różni się od przyjętego t₂; zweryfikuj dane. Pole legacy nie uczestniczy w obliczeniu.' :
+          'Pole legacy zachowano dla zgodności wstecznej; nie uczestniczy w obliczeniu.'
+      });
     if (p.edges.includes('support') && p.simple) {
       common.step('Tożsamość drugiego oparcia dla l_eff', 't₂ = b_overlap',
         supportOverlap === null ? 'brak potwierdzonej geometrii ściany i wieńca' : n(p.bearing2) + ' = ' + n(supportOverlap),
@@ -524,34 +604,41 @@
             supportBearingStatus === FAIL ? 't₂ nie odpowiada geometrycznemu nakładaniu; automatyczne l_eff nie zostanie użyte.' :
               'Potwierdź geometrię drugiego oparcia lub podaj niezależny, uzasadniony model.'
         });
-      common.step('Rozpiętość w schemacie swobodnie podpartym', 'l_eff = l_n + a₁ + a₂; aᵢ=min(h/2;tᵢ/2)',
-        n(p.ln) + ' + min(' + n(p.h/2) + '; ' + n(p.bearing1) + '/2) + min(' + n(p.h/2) + '; ' + n(p.bearing2) + '/2)',
-        autoSpan, 'mm', ec('5.3.2.2, rys. 5.4'),
+      common.step('Rozpiętość w schemacie swobodnie podpartym', automaticSpan.formula,
+        automaticSpan.substitution, automaticSpan.value, 'mm', ec('5.3.2.2, rys. 5.4'),
         'Wymaga dwóch rzeczywistych swobodnych podpór oraz jawnych szerokości t₁ i t₂. Wolna krawędź A nie jest podporą.', {status:autoSpan===null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : supportBearingStatus});
       if (p.leffMode === 'manual') {
         common.step('Ręczna rozpiętość efektywna', 'l_eff,applied = l_eff,user', n(p.leff), p.leff, 'mm', 'Dane użytkownika',
           autoSpan===null ? 'Automatyczne porównanie wymaga ln oraz dwóch rzeczywistych szerokości oparcia.' : 'Porównaj z wartością automatyczną '+n(autoSpan)+' mm.', {status:autoSpan===null?REVIEW:NA});
-        if (autoSpan !== null) spanGeometry = mergeStatus([supportBearingStatus, common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.')]);
+        if (autoSpan !== null) spanGeometry = mergeStatus([supportBearingStatus, legacyOtherSupportStatus, common.check('Porównanie ręcznej i automatycznej l_eff', 'l_eff,user', '=', 'l_eff,auto', p.leff, autoSpan, 'mm', ec('5.3.2.2'), 'Rozbieżność wskazuje różne założenia geometryczne.')]);
         else if (supportBearingStatus === FAIL) spanGeometry = FAIL;
       } else {
-        spanGeometry = autoSpan === null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : supportBearingStatus;
+        spanGeometry = autoSpan === null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : mergeStatus([supportBearingStatus, legacyOtherSupportStatus]);
       }
     } else if (p.leffMode === 'auto') {
       common.step('Automatyczne l_eff nie ma zastosowania', 'l_eff wg §5.3.2.2 dla dwóch swobodnych podpór',
         p.edges.includes('support') ? 'brak potwierdzonego prostego układu dwóch podpór' : 'brak krawędzi podpartej po dwóch stronach',
         null, 'mm', ec('5.3.2.2'), 'Nie zastosowano wzoru poza właściwym przypadkiem; wybierz uzasadniony model lub jawny tryb ręczny.', {status:REVIEW});
     }
+    if (known(extensionProposal) && p.edges.includes('support')) common.step('PRAWA · propozycja przyjętego zasięgu',
+      'l_s,prop = q ⌈l_s,req/q⌉', n(raw.round)+' × ⌈'+n(extensionRequired)+'/'+n(raw.round)+'⌉', extensionProposal, 'mm',
+      'Propozycja wykonawcza; EN 1992-1-1:2004, §9.3.1.2(2)',
+      'Wartość propozycji nie jest długością rzeczywiście ułożonego pręta. Wymaga jawnego potwierdzenia albo odrębnego ręcznego wymiaru.', {
+        status: extensionMode === 'manual' ? REVIEW : extensionConfirmed ? PASS : REVIEW,
+        conclusion: extensionMode === 'manual' ? 'Porównaj zasięg ręczny z propozycją i dostępną geometrią.' :
+          extensionConfirmed ? 'Użytkownik potwierdził przyjęcie propozycji; nie potwierdza to rzeczywistego wykonania.' : 'Potwierdź propozycję, aby użyć jej jako przyjętego wymiaru.'
+      });
     const m = materials(p, common);
-    const depth = bar => p.h - (bar.axis ?? p.cover + bar.phi / 2);
-    const dBottom = depth(p.bottom);
-    const spanAs = steelArea(p.bottom);
+    const dBottom = barGeometry.bottom.d.value;
+    const spanAs = barGeometry.bottom.steelArea.value;
     for (const [label, bar] of [['górne', p.top], ['dolne', p.bottom]]) {
-      common.step('Zbrojenie ' + label + ' podstawowe w przęśle', 'A_s = (1000/s) πφ²/4',
-        '1000/' + n(bar.spacing) + ' × π × ' + n(bar.phi) + '²/4', steelArea(bar), 'mm²/m', 'Geometria prętów',
+      const key=label==='górne'?'top':'bottom', steel=barGeometry[key].steelArea;
+      common.step('Zbrojenie ' + label + ' podstawowe w przęśle', steel.formula,
+        steel.substitution, steel.value, 'mm²/m', 'Geometria prętów',
         'φ i s [mm]. Dane przęsła niezależne od obecności pręta przy krawędzi.');
     }
     common.step('Wysokość użyteczna przęsła · zbrojenie dolne', 'd = h − y_d',
-      n(p.h) + ' − ' + (p.bottom.axis === null ? '(' + n(p.cover) + ' + ' + n(p.bottom.phi) + '/2)' : n(p.bottom.axis)),
+      barGeometry.bottom.d.substitution,
       dBottom, 'mm', ec('6.1'), 'y_d — oś od dolnego lica. Przy braku osi założono pręt bezpośrednio przy otulinie.');
     const span = bending(p, m, dBottom, spanAs, false, common);
     const Mref = p.mode === 'resistance' ? (p.reference && span ? span.result : null) : p.Mspan === null ? null : p.Mspan * 1e6;
@@ -623,7 +710,7 @@
             moment = r.step('Miary momentu dla zbrojenia górnego', 'M_g = max(M_g,Ed; M_g,ref)',
               'max(' + [actual, partial].filter(known).map(n).join('; ') + ')', Math.max(actual ?? 0, partial ?? 0),
               'N·mm/m', ec('6.1 i 9.3.1.2(2)'), 'M_g,Ed = max(0; −M_Ed,podp); dodatni moment wymaga osobnego sprawdzenia dołu. Brakująca składowa nie uczestniczy w maksimum.');
-            const d = p.dTop ?? depth(bar);
+            const d = p.dTop ?? barGeometry[bar===p.top?'top':'bottom'].d.value;
             inverse = bending(p, m, d, moment, true, r);
             if (moment > 0) {
               const dMin = p.dMin ?? d;
@@ -732,6 +819,14 @@
       chord.reason+' l_eff,Ch nie wpływa na EC2, M/V/F, zbrojenie, zakotwienie, l_s ani h.', {status:chord.status});
     const freeBase=known(p.freeLd)?0.2*p.freeLd:null;
     const freeAdopted=[freeBase,p.freeExtension].filter(known).reduce((max,value)=>Math.max(max,value),null);
+    const freeEdgeExtension={
+      base:{value:freeBase,formula:'l_s,free,base = 0,2 l_d',
+        substitution:freeBase===null?'brak podanego l_d':'0,2 × '+n(p.freeLd)+' = '+n(freeBase),
+        status:REVIEW,unit:'mm'},
+      adopted:{value:freeAdopted,formula:'l_s,free,przyj = max(0,2 l_d; korekta)',
+        substitution:'max('+n(freeBase)+'; '+n(p.freeExtension)+') = '+n(freeAdopted),
+        status:REVIEW,unit:'mm'}
+    };
     if(p.edges.includes('free')) {
       common.step('Swobodna krawędź · jawne założenie detalu dla l_s', 'l_s,free,base = 0,2 l_d',
         freeBase===null?'brak podanego l_d':'0,2 × '+n(p.freeLd), freeBase, 'mm', 'Założenie detalu; brak wymogu EC2 0,2 l_d dla wolnej krawędzi',
@@ -743,14 +838,21 @@
     }
     const freeGeometryStatus = p.edges.includes('free') && freeAdopted !== null ? common.check('Geometria jawnego założenia l_s,free','l_s,free','≤','l_geom',freeAdopted,p.lGeom,'mm',
       'Geometria węzła','Sprawdza tylko, czy przyjęty zasięg mieści się między licem lewego wieńca i licem prawego muru; nie ustanawia wymogu normowego.') : NA;
-    const supportExtensionGeometryStatus = p.edges.includes('support') && p.extension !== null ? common.check('Geometria zasięgu PRAWA','l_s,przyjęte','≤','l_geom',p.extension,p.lGeom,'mm',
+    const supportExtensionProposalGeometryStatus = p.edges.includes('support') && extensionMode === 'proposal' && known(extensionProposal)
+      ? common.check('Geometria propozycji zasięgu PRAWA','l_s,prop','≤','l_geom',extensionProposal,p.lGeom,'mm',
+        'Geometria węzła','Oddzielna kontrola, czy propozycja mieści się w dostępnej odległości l_geom.') : NA;
+    const supportExtensionGeometryStatus = p.edges.includes('support') && p.extension !== null ? common.check('Geometria przyjętego zasięgu PRAWA','l_s,przyj','≤','l_geom',p.extension,p.lGeom,'mm',
       'Geometria węzła','Sprawdza możliwość zmieszczenia zasięgu w podanej odległości do drugiego lica; wymagane minimum EC2 jest sprawdzane oddzielnie.') : NA;
     const finalEdges = edges.map(edge => ({ ...edge, status: mergeStatus([edge.status,
       ...(edge.id === 'free' ? [freeGeometryStatus] : []),
-      ...(edge.id === 'support' ? [supportExtensionGeometryStatus] : [])
+      ...(edge.id === 'support' ? [supportExtensionProposalGeometryStatus, supportExtensionGeometryStatus] : [])
     ]) }));
     const status = mergeStatus([spanCapacityStatus, ...finalEdges.map(edge => edge.status)]);
-    return { input: p, materials: m, common: common.entries, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, supportBearingStatus, edges: finalEdges, chodor: chord, status };
+    return { input: p, materials: m, common: common.entries, axes, barGeometry, supportGeometry:{overlap:supportOverlapResult,a1,a2,automaticSpan}, freeEdgeExtension,
+      span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus,
+      supportExtension: { required: extensionRequired, proposal: extensionProposal, adopted: adoptedExtension, mode: extensionMode, confirmed: extensionConfirmed,
+        available: p.lGeom, proposalGeometryStatus: supportExtensionProposalGeometryStatus, adoptedGeometryStatus: supportExtensionGeometryStatus },
+      edges: finalEdges, chodor: chord, status };
   }
 
   const SGUSources = {
@@ -885,7 +987,7 @@
   }
 
 
-  const api = { defaults, calculate, calculateSgu, ecmFromClass: sguEcmFromClass, number, area, density, steelArea, chodor, PASS, FAIL, REVIEW, NA };
+  const api = { defaults, calculate, calculateSgu, ecmFromClass: sguEcmFromClass, number, area, density, steelArea, chodor, extensionConfirmationKey, PASS, FAIL, REVIEW, NA };
   if (typeof module !== 'undefined') module.exports = api;
   else root.EC2 = api;
 })(globalThis);
