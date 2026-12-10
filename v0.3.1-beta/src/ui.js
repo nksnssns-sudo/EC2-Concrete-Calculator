@@ -8,6 +8,7 @@
   const select = (key,label,options) => [key,label,'select',options];
   const nums = fields => fields.map(([key,label]) => numberField(key,label));
   const controls = [];
+  const autoDisplays = new Map();
   let result = null, reportWindow = null, previousDirection = defaults.direction;
   let extensionConfirmationFor = null;
   let directionData = { X: null, Y: null };
@@ -36,6 +37,7 @@
     const automatic = controls.find(item => item.key === 'bearing2Mode')?.control.value === 'auto-overlap';
     const manual = controls.find(item => item.key === 'bearing2');
     if (manual) manual.control.closest('label').hidden = automatic;
+    if (autoDisplays.has('bearing2')) autoDisplays.get('bearing2').row.hidden = !automatic;
     const confirmation = controls.find(item => item.key === 'secondSupportConfirmed');
     if (confirmation) confirmation.control.closest('label').hidden = !automatic;
   }
@@ -47,6 +49,7 @@
     const automatic = controls.find(item => item.key === 'leffMode')?.control.value === 'auto';
     const manual = controls.find(item => item.key === 'leff');
     if (manual) manual.control.closest('label').hidden = automatic;
+    if (autoDisplays.has('leff')) autoDisplays.get('leff').row.hidden = !automatic;
     const field = $('span-effective-field-2');
     if (field) field.style.display = automatic ? 'none' : '';
   }
@@ -56,6 +59,7 @@
       const axis=controls.find(item=>item.key===key+'.axis');
       if(axis) {
         axis.control.closest('label').hidden=mode!=='manual';
+        if (autoDisplays.has(key+'.axis')) autoDisplays.get(key+'.axis').row.hidden = mode!=='auto';
         if(mode==='auto') axis.control.value='';
       }
     }
@@ -149,9 +153,24 @@
     }),
     string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice [mm], rozdziel spacjami','list']
   ],true);
+  function addAutoDisplay(key,label) {
+    const source=controls.find(item=>item.key===key);
+    const row=document.createElement('label');
+    row.className='auto-result-row';
+    row.hidden=true;
+    const caption=document.createElement('span'); caption.textContent=label;
+    const value=document.createElement('output'); value.className='auto-calculated'; value.textContent='brak danych';
+    row.append(caption,value);
+    source.control.closest('label').after(row);
+    autoDisplays.set(key,{row,value});
+  }
+  addAutoDisplay('bearing2','t₂ wyznaczone automatycznie [mm]');
+  addAutoDisplay('leff','Rozpiętość efektywna automatyczna l_eff [mm]');
+  addAutoDisplay('top.axis','Góra · automatyczna oś od najbliższego lica [mm]');
+  addAutoDisplay('bottom.axis','Dół · automatyczna oś od najbliższego lica [mm]');
   const autoFieldLegend=document.createElement('p');
   autoFieldLegend.className='auto-field-legend';
-  autoFieldLegend.textContent='Jasnożółte tło oznacza wartość wyznaczaną automatycznie.';
+  autoFieldLegend.textContent='Podświetlone zielone pola są wyznaczane automatycznie; wymagają danych wejściowych.';
   geometryInputs.append(autoFieldLegend);
   const resetLeff=document.createElement('button');
   resetLeff.type='button'; resetLeff.textContent='Przywróć l_eff automatyczne'; resetLeff.className='secondary';
@@ -302,6 +321,15 @@
   }
 
   function valueText(value) { return value === null || value === undefined || value === '' ? 'brak danych' : String(value).replace('.', ','); }
+  function syncAutoDisplays(calculated) {
+    const values={
+      bearing2:calculated?.derivedBearing2,
+      leff:calculated?.autoSpan,
+      'top.axis':calculated?.axes?.top?.value,
+      'bottom.axis':calculated?.axes?.bottom?.value
+    };
+    for(const [key,{value}] of autoDisplays) value.textContent=valueText(values[key]);
+  }
   function syncExtensionMode(calculated=null) {
     const mode=controls.find(item=>item.key==='extensionMode')?.control.value;
     const manual=controls.find(item=>item.key==='extension');
@@ -668,6 +696,7 @@
   const syncInteractive = () => {
     const input=read(), preview=calculate(input);
     renderInteractive(input,preview.errors ? null : preview);
+    syncAutoDisplays(preview.errors ? null : preview);
     syncExtensionMode(preview.errors ? null : preview);
     syncAxisModes();
     setDiagramExports(!preview.errors);
@@ -762,6 +791,7 @@
     event.preventDefault();
     const input=read();
     result = calculate(input);
+    syncAutoDisplays(result.errors ? null : result);
     if (result.errors) {
       $('message').textContent = result.errors.join('\n');
       result = null;
