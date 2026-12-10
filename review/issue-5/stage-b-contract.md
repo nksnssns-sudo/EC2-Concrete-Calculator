@@ -101,3 +101,43 @@ separate `mechanical` value remains visible with its limitation. L/500 is
 - Agent 1 must adapt this API in shared core/UI/report and preserve SGN input,
   directions, manual values and legacy JSON. Agent 2 will not edit those files.
 - Contract changes require a new versioned handoff and impact review.
+
+## Verified module examples
+
+The test fixture uses a 1000 mm strip, `h=240`, `d=209`, `d'=31`,
+`As,t=565.486677646 mm²`, `As,c=0`, `Es=200000 MPa`, `Ecm=31000 MPa`,
+`fct,eff=2.6 MPa`, `L=4000 mm`, and a confirmed simply-supported X strip.
+With `pqp=8 kN/m²`, `phi=2`, long-term beta, `epsilonCs=-0.0003`, and an
+explicit source, the independent regression asserts:
+
+| Result | Value |
+| --- | ---: |
+| `x_I` | 123.689472975 mm |
+| `I_I` | 1,230,807,142.752 mm⁴ |
+| `x_II` | 57.573419283 mm |
+| `I_II` | 314,579,582.400 mm⁴ |
+| `M_cr` | 27.513404444 kN·m |
+| mechanical `w` | 2.096709608 mm |
+| shrinkage `w_cs` | 0.431655042 mm |
+| total `w` | 2.528364649 mm |
+
+The test suite also covers: the cracked `zeta` branch, actual compression
+steel, zero load/shrinkage, unsupported model, invalid section, missing
+shrinkage, incomplete L/500 history, local L/250 exceedance, creep
+monotonicity, Simpson 200→400 convergence, and input immutability.
+
+## Consumer checklist for Agent 1
+
+1. Pin the exact producer SHA and require this file only from the agreed
+   integration branch; do not copy its formulas into `core.js`.
+2. Map only a confirmed actual one-way span strip plus real directional span
+   steel into the schema. A local edge detail, `L_eq` Chodor, unknown X/Y or
+   unsupported geometry must receive `REVIEW` before calling this engine.
+3. Pass Stage-A/reverse-derived `pqp` only when its own model and coefficients
+   are valid. Preserve manual/legacy input and all SGN values; the module must
+   never mutate the normalized SGN input.
+4. Render `operations`, local statuses and limitations. Never promote the
+   module's `REVIEW` to a global structural PASS.
+5. Add the adapter/UI/browser coverage on the integration branch, run the full
+   integrated regression there, and ask Agent 3 to audit the exact resulting
+   SHA.
