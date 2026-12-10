@@ -1,11 +1,13 @@
 # A3-05 — независимый инженерный аудит Stage B
 
-**Решение:** `CHANGES_REQUIRED` до устранения A3-05-P2. Это не разрешение на
-merge и не проверка будущей интеграции Agent 1.
+**Решение:** `ACCEPTED` на superseding SHA
+`e84cbf8ee954a222e9473142df5de1976d0c6719`. Это не разрешение на merge и не
+проверка будущей интеграции Agent 1.
 
 | Поле | Значение |
 | --- | --- |
-| Проверенный кандидат | `6cb435b297bff17ab06de6070a3e324da8a561e3` |
+| Первичный кандидат | `6cb435b297bff17ab06de6070a3e324da8a561e3` |
+| Принятый superseding candidate | `e84cbf8ee954a222e9473142df5de1976d0c6719` |
 | Ветка / база | `feat/sgu-stage-b-deflection` / `0cfa9dbd812e15009b0136586a369f3a039f7400` |
 | Контракт | `review/issue-5/stage-b-contract.md`, v0.1 |
 | Изменённые пути | Только `src/deflection.js`, `test/deflection.test.js`, `review/issue-5/stage-b-contract.md` |
@@ -44,7 +46,7 @@ merge и не проверка будущей интеграции Agent 1.
   и финальному интегрированному SHA. Результаты старого PR #7 не используются
   как доказательство нового Stage B кода.
 
-## A3-05-P2 — противоречивая семантика invalid history
+## A3-05-P2 — устранено в delta `e84cbf8`
 
 **Приоритет: P2.** В `src/deflection.js:159-161` некорректный, но явно
 подтверждённый history добавляет ошибку в глобальный `errors`. Позже
@@ -54,14 +56,20 @@ merge и не проверка будущей интеграции Agent 1.
 `history.phi=-1`; наблюдается ошибка `φ(t,t₀) przyrostu musi być nieujemne`,
 `valid=false`, `status=DO SPRAWDZENIA`, `l500=DO SPRAWDZENIA`.
 
-Это оставляет потребителю неразрешимое правило: считать ли result invalid
-или допустимым partial REVIEW. Контракт требует, чтобы невалидные данные и
-статусы были явными, а неполная history не маскировалась под численный
-результат. Исправление должно выбрать одну семантику и закрепить её тестом:
-либо invalid **confirmed** history делает общий результат `FAIL`, либо это
-нефатальная опциональная проверка без global `errors`/`valid=false`, но с
-локальным `L/500=REVIEW` и причиной. В обоих случаях производные L/500 должны
-остаться null. До этого API нельзя считать однозначным для интегратора.
+Это оставляло потребителю неразрешимое правило: считать ли result invalid
+или допустимым partial REVIEW. В superseding delta `e84cbf8` выбран и
+документирован второй корректный вариант: `incrementalHistory` собирает
+ошибки локально, возвращает `L/500=REVIEW` с причиной и null deflection, не
+добавляя global `errors` и не меняя `valid`. Новая регрессия закрепляет это
+правило.
+
+**Delta verification:** только два добавленных теста были выполнены на
+извлечённом точном SHA: оба PASS, остальные десять ранее принятых Stage B
+расчётов намеренно не повторялись. Независимый direct probe получил
+`valid=true`, `errors=[]`, `L/500=REVIEW/null` с причиной при `history.phi=-1`.
+Второй test и direct `node:vm` probe подтвердили неизменный CommonJS export и
+тот же `globalThis.EC2Deflection` API для classic offline script. Контракт
+уточнён без изменения входной численной схемы.
 
 ## Ограничения и следующий gate
 
@@ -69,5 +77,4 @@ merge и не проверка будущей интеграции Agent 1.
 численном эталоне. A3-05 не принимает Adapter/UI/report, direction mapping,
 reverse-load coupling, full browser/package regression либо итоговую
 конструкцию: это следующий независимый интеграционный candidate A1-06 и
-A3-06. После исправления P2 Agent 2 должен дать новый immutable SHA и
-focused regression; затем необходим повторный delta-audit A3-05.
+A3-06.
