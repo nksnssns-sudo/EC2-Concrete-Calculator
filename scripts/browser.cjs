@@ -130,6 +130,17 @@ async function run() {
     assert.equal(legacyRoundTrip.input.otherSupport,40,'unused legacy geometry is preserved through JSON export');
     assert.match(await page.locator('#span-formula').textContent(),/t₂ = b_overlap.*50 mm/);
     assert.match(await page.locator('#span-formula').textContent(),/l_eff,auto.*4105 mm/);
+    assert.match(await page.locator('#span-effective-field-1').textContent(),/l_eff,auto wg §5\.3\.2\.2 = 4105 mm/);
+    const manualLeffInput=page.getByLabel('Rozpiętość efektywna ręczna l_eff [mm]');
+    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true,'auto l_eff does not show a blank manual field');
+    await page.getByLabel('Źródło l_eff').selectOption('manual');
+    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),false,'manual l_eff is explicit and editable in manual mode');
+    await manualLeffInput.fill('4104'); await manualLeffInput.dispatchEvent('input');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#span-effective-field-2').textContent(),/l_eff ręczne, przyjęte = 4104 mm/);
+    await page.getByRole('button',{name:'Przywróć l_eff automatyczne'}).click();
+    assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'auto','reset explicitly restores the auto source');
+    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true);
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
     await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();

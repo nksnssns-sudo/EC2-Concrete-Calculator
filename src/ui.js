@@ -42,6 +42,13 @@
     const legacy = controls.find(item => item.key === 'otherSupport');
     if (legacy) legacy.control.closest('label').hidden = legacy.control.value.trim() === '';
   }
+  function syncLeffMode() {
+    const automatic = controls.find(item => item.key === 'leffMode')?.control.value === 'auto';
+    const manual = controls.find(item => item.key === 'leff');
+    if (manual) manual.control.closest('label').hidden = automatic;
+    const field = $('span-effective-field-2');
+    if (field) field.style.display = automatic ? 'none' : '';
+  }
   function fields(items) {
     const grid = document.createElement('div');
     grid.className = 'grid';
@@ -115,7 +122,7 @@
   const planHint=document.createElement('p'); planHint.className='hint';
   planHint.textContent='lₓ i lᵧ: wymiary planu między liniami podpór (dla układu narożnego — między skrajnymi punktami podpór) w osiach X/Y. Są niezależne od l_n i l_eff EC2.';
   planGroup.append(planHint);
-  group('Geometria i zbrojenie istniejące',[
+  const geometryInputs=group('Geometria i zbrojenie istniejące',[
     ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
       ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
       ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · zasięg przyjęty od lica [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
@@ -129,6 +136,14 @@
     }),
     string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice [mm], rozdziel spacjami','list']
   ],true);
+  const resetLeff=document.createElement('button');
+  resetLeff.type='button'; resetLeff.textContent='Przywróć l_eff automatyczne'; resetLeff.className='secondary';
+  resetLeff.setAttribute('aria-label','Przywróć l_eff automatyczne');
+  resetLeff.addEventListener('click',()=>{
+    const mode=controls.find(item=>item.key==='leffMode');
+    mode.control.value='auto'; mode.control.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  geometryInputs.append(resetLeff);
   group('Materiały, przyczepność i współczynniki',[
     string('concrete','Klasa betonu (opis)'),string('steel','Klasa stali (opis)'),
     ...nums([['fck','f_ck [MPa]'],['fctm','f_ctm [MPa]'],['fctk','f_ctk,0.05 [MPa]'],['fyk','f_yk [MPa]'],
@@ -197,6 +212,7 @@
     for(let i=0;i<3;i++){set('sgu-q'+(i+1),s.actions?.[i]?.qk);set('sgu-psi'+(i+1),s.actions?.[i]?.psi2);}
     syncBearing2Mode();
     syncLegacyOtherSupport();
+    syncLeffMode();
   }
   const optionalNumber = id => { const value=$(id)?.value?.trim(); return value ? Number(value) : null; };
   function readSgu() {
@@ -290,7 +306,14 @@
     putText('wall-field-2', 'przesunięcie = '+valueText(input.wallOffset)+' mm');
     putText('span-input-field-1', 'l_n = '+valueText(input.ln)+' mm');
     putText('span-input-field-2', 't₁='+valueText(input.bearing1)+'; t₂='+valueText(calculated?.input?.bearing2)+' mm');
-    putText('span-effective-field-2', 'l_eff ręczne = '+valueText(input.leff)+' mm');
+    putText('span-effective-field-2', 'l_eff ręczne, przyjęte = '+valueText(input.leff)+' mm');
+    const manualLeff=svg.querySelector('#span-effective-field-2');
+    if(manualLeff) {
+      manualLeff.style.display=input.leffMode==='manual'?'':'none';
+      manualLeff.dataset.fields=input.leffMode==='manual'?'leff':'';
+    }
+    const spanEffective=svg.querySelector('#span-effective');
+    if(spanEffective) spanEffective.dataset.fields=input.leffMode==='manual'?'leff':'';
     putText('extension-field-2', 'lₛ przyjęte = '+valueText(input.extension)+' mm');
     putText('geometric-length', 'l_geom = '+valueText(input.lGeom)+' mm');
     const freeBase=Number.isFinite(input.freeLd)?0.2*input.freeLd:null;
@@ -365,7 +388,7 @@
     const dimension=svg.querySelector('#geometric-length');
     if(dimension) for(const path of dimension.querySelectorAll('path')) path.style.display=Number.isFinite(input.lGeom)&&Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)?'':'none';
     const geom = calculated?.common?.find(entry => entry.title.includes('Rozpiętość w schemacie'));
-    putText('span-effective-field-1', 'l_eff,auto = '+valueText(calculated?.autoSpan)+' mm');
+    putText('span-effective-field-1', 'l_eff,auto wg §5.3.2.2 = '+valueText(calculated?.autoSpan)+' mm');
     const extension=calculated?.edges?.find(edge=>edge.id==='support')?.layers?.[0]?.entries?.find(entry=>entry.title==='Wymagany zasięg w przęśle');
     putText('extension-field-1',extension?.value===null||extension?.value===undefined?'lₛ,req = brak danych':'lₛ,req = 0,2 × '+valueText(calculated?.input?.leff)+' = '+valueText(extension.value)+' mm');
     putText('extension-field-2', 'lₛ,przyj = '+valueText(input.extension)+' mm');
@@ -611,6 +634,7 @@
     invalidate();
     syncBearing2Mode();
     syncLegacyOtherSupport();
+    syncLeffMode();
   });
   $('interactive-diagram').addEventListener('click', event => {
     const callout = event.target.closest('[data-fields]');
