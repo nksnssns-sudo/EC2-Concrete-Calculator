@@ -17,8 +17,9 @@ Read these files in order:
 2. `dependency-map.schema.json` — portable format contract;
 3. `dependency-map.json` — actual graph;
 4. `DEPENDENCY_MAP.md` — human-readable paths and conditions;
-5. `IMPACT_ANALYSIS.md` and `MAINTENANCE_RULES.md` — use during a change;
-6. `validate-dependency-map.cjs` and its test — static integrity only.
+5. `FORMULA_PROVENANCE.md` — source/derived/SVG-consumer trace and future candidate gate;
+6. `IMPACT_ANALYSIS.md` and `MAINTENANCE_RULES.md` — use during a change;
+7. `validate-dependency-map.cjs` and its test — static integrity only.
 
 Run `node --test review/dependencies/validate-dependency-map.test.cjs` from
 the repository root. This is deliberately not wired into CI yet. It validates

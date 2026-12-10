@@ -12,6 +12,11 @@ and site paths. It separates data/computation edges from UI events and marks
 applicability, units, null behavior, invalidation and evidence for every node.
 It contains no proposed future implementation edges.
 
+`FORMULA_PROVENANCE.md` separately traces the observed `t₂`, `l_eff`, axis/
+`d`, `A_s`, anchorage extension and Chodor source-to-consumer paths. It records
+the new SVG provenance requirements only as final-candidate gates, so a
+requested behavior cannot accidentally become a claimed baseline fact.
+
 The independently checked A1-G01 inventory had one P3 documentation finding:
 its X/Y explanation must explicitly list shared `reverseLoad` and the whole
 `sgu` input object, not only `stageB.confirmed`. The finding was given to the
