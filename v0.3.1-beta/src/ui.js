@@ -170,7 +170,7 @@
   addAutoDisplay('bottom.axis','Dół · automatyczna oś od najbliższego lica [mm]');
   const autoFieldLegend=document.createElement('p');
   autoFieldLegend.className='auto-field-legend';
-  autoFieldLegend.textContent='Podświetlone zielone pola są wyznaczane automatycznie; wymagają danych wejściowych.';
+  autoFieldLegend.textContent='Zielone pola pokazują wartości wyznaczane automatycznie lub stałe programu; brak danych wymaga uzupełnienia wejść.';
   geometryInputs.append(autoFieldLegend);
   const resetLeff=document.createElement('button');
   resetLeff.type='button'; resetLeff.textContent='Przywróć l_eff automatyczne'; resetLeff.className='secondary';
