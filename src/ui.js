@@ -382,10 +382,9 @@
     if(spanEffective) spanEffective.dataset.fields=input.leffMode==='manual'?'leff':'';
     putText('extension-field-2', 'lₛ przyjęte = '+valueText(input.extension)+' mm');
     putText('geometric-length', 'l_geom = '+valueText(input.lGeom)+' mm');
-    const freeBase=Number.isFinite(input.freeLd)?0.2*input.freeLd:null;
-    const freeAdopted=Math.max(freeBase??-Infinity,input.freeExtension??-Infinity);
+    const freeAdopted=calculated?.freeEdgeExtension?.adopted;
     const freeDim=svg.querySelector('#free-upper-extension-dimension');
-    if(freeDim) { freeDim.dataset.fields='freeLd freeExtension'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free,przyj = '+valueText(Number.isFinite(freeAdopted)?freeAdopted:null)+' mm †';label.setAttribute('class','default-value');} }
+    if(freeDim) { freeDim.dataset.fields='freeLd freeExtension'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free,przyj = '+valueText(freeAdopted?.value)+' mm †';label.setAttribute('class','default-value');} }
     const ref=svg.querySelector('#reference-section');
     if(ref) {
       for(const path of ref.querySelectorAll('path')) {
@@ -489,7 +488,8 @@
       }
     }
     if(freeDim) {
-      const paths=freeDim.querySelectorAll('path'), rightFace=Number.isFinite(freeAdopted)?180+freeAdopted*0.4:null;
+      const freeLength=freeAdopted?.value;
+      const paths=freeDim.querySelectorAll('path'), rightFace=Number.isFinite(freeLength)?180+freeLength*0.4:null;
       const visible=input.edges.includes('free')&&rightFace!==null;
       freeDim.style.display=visible?'':'none';
       paths.forEach(path=>path.style.display=visible?'':'none');
@@ -502,20 +502,34 @@
       }
     }
     const t2=calculated?.input?.bearing2 ?? null;
-    const a1=Number.isFinite(input.bearing1)&&Number.isFinite(input.h)?Math.min(input.h/2,input.bearing1/2):null;
-    const a2=Number.isFinite(t2)&&Number.isFinite(input.h)?Math.min(input.h/2,t2/2):null;
+    const overlap=calculated?.supportGeometry?.overlap;
     putText('span-formula',input.bearing2Mode==='auto-overlap'
-      ? 't₂ = b_overlap = max(0; min('+valueText(input.ringWidth)+'; '+valueText(input.wallOffset)+' + '+valueText(input.wall)+') − max(0; '+valueText(input.wallOffset)+')) = '+valueText(t2)+' mm'+(input.secondSupportConfirmed?' · B potwierdzone':' · potwierdź B')
+      ? overlap ? 't₂ = '+overlap.formula+' = '+overlap.substitution+' mm'+(input.secondSupportConfirmed?' · B potwierdzone':' · potwierdź B') : 't₂ = brak danych'
       : 't₂ ręczne = '+valueText(t2)+' mm');
-    const anchorageFormula=svg.querySelector('#span-formula text:nth-of-type(2)');
-    if(anchorageFormula) anchorageFormula.textContent='a₁ = min('+valueText(input.h)+'/2; '+valueText(input.bearing1)+'/2) = '+valueText(a1)+' mm; a₂ = min('+valueText(input.h)+'/2; '+valueText(t2)+'/2) = '+valueText(a2)+' mm';
-    const total=calculated?.autoSpan ?? null;
-    const spanFormula=svg.querySelector('#span-formula text:nth-of-type(3)');
-    if(spanFormula) spanFormula.textContent='l_eff,auto = l_n + a₁ + a₂ = '+valueText(input.ln)+' + '+valueText(a1)+' + '+valueText(a2)+' = '+valueText(total)+' mm';
-    const spanFootnote=svg.querySelector('text[x="44"][y="1108"]');
-    if(spanFootnote) spanFootnote.textContent=a1!==null&&a2!==null?'* t₁ = '+valueText(input.bearing1)+' mm; t₂ = '+valueText(t2)+' mm; h = '+valueText(input.h)+' mm. '+(calculated?.supportBearingStatus ?? 'DO SPRAWDZENIA')+'. Zasięg wg §9.3.1.2(2), gdy warunek ma zastosowanie.':'* l_eff wg EC2 wymaga h oraz rzeczywistych szerokości obu oparć t₁, t₂.';
-    const freeFootnote=svg.querySelector('text[x="44"][y="1133"]');
-    if(freeFootnote) freeFootnote.textContent=freeBase===null?'† LEWA: brak l_d; 0,2·l_d nie jest wyznaczone. Wartość/korekta pozostaje założeniem detalu, nie wymogiem EC2.':'† LEWA: lₛ,free = 0,2·l_d = 0,2×'+valueText(input.freeLd)+' = '+valueText(freeBase)+' mm; '+(Number.isFinite(input.freeExtension)?'korekta '+valueText(input.freeExtension)+' mm; ':'')+'założenie detalu, nie wymóg EC2.';
+    const supportGeometry=calculated?.supportGeometry;
+    const anchorageFormula1=svg.querySelector('#span-formula text:nth-of-type(2)');
+    if(anchorageFormula1) anchorageFormula1.textContent=supportGeometry
+      ? supportGeometry.a1.formula+' = '+supportGeometry.a1.substitution+' mm'
+      : 'a₁ = brak danych';
+    const anchorageFormula2=svg.querySelector('#span-formula text:nth-of-type(3)');
+    if(anchorageFormula2) anchorageFormula2.textContent=supportGeometry
+      ? supportGeometry.a2.formula+' = '+supportGeometry.a2.substitution+' mm'
+      : 'a₂ = brak danych';
+    const total=supportGeometry?.automaticSpan;
+    const spanFormula=svg.querySelector('#span-formula text:nth-of-type(4)');
+    if(spanFormula) spanFormula.textContent=total?.value!==null&&total?.value!==undefined
+      ? total.formula+' = '+total.substitution+' mm'
+      : total ? total.formula+' = '+total.substitution+' mm'
+        : 'l_eff,auto = brak danych';
+    const spanFootnote=svg.querySelector('text[x="44"][y="1178"]');
+    if(spanFootnote) spanFootnote.textContent=supportGeometry?.automaticSpan?.value!==null&&supportGeometry?.automaticSpan?.value!==undefined
+      ? '* t₁ = '+valueText(input.bearing1)+' mm; t₂ = '+valueText(t2)+' mm; h = '+valueText(input.h)+' mm. '+(calculated?.supportBearingStatus ?? 'DO SPRAWDZENIA')+'. Zasięg wg §9.3.1.2(2), gdy warunek ma zastosowanie.'
+      : '* l_eff wg EC2 wymaga h, l_n oraz rzeczywistych szerokości obu oparć t₁, t₂.';
+    const freeFootnote=svg.querySelector('text[x="44"][y="1203"]');
+    const freeBase=calculated?.freeEdgeExtension?.base, freeAdoptedDetail=calculated?.freeEdgeExtension?.adopted;
+    if(freeFootnote) freeFootnote.textContent=freeBase&&freeAdoptedDetail
+      ? '† LEWA: '+freeBase.formula+' = '+freeBase.substitution+' mm; '+freeAdoptedDetail.formula+' = '+freeAdoptedDetail.substitution+' mm. Założenie detalu, nie wymóg EC2.'
+      : '† LEWA: brak wyniku 0,2·l_d; korekta pozostaje założeniem detalu, nie wymogiem EC2.';
     for (const field of svg.querySelectorAll('text[data-fields="lx"], text[data-fields="ly"]')) {
       const key = field.dataset.fields;
       field.textContent = key + ' = ' + valueText(input[key]) + ' mm';

@@ -525,10 +525,25 @@
       Math.abs(appliedBearing2 - supportOverlap) <= 1e-10 * Math.max(1, Math.abs(supportOverlap)) ? PASS : FAIL;
     const legacyOtherSupportStatus = !known(raw.otherSupport) || !known(appliedBearing2) ? NA :
       Math.abs(raw.otherSupport - appliedBearing2) <= 1e-10 * Math.max(1, Math.abs(appliedBearing2)) ? NA : REVIEW;
-    const autoSpanCandidate = raw.edges.includes('support') && raw.simple && supportBearingStatus === PASS && known(raw.ln) && known(raw.bearing1) && known(appliedBearing2)
-      ? raw.ln + Math.min(raw.h/2,raw.bearing1/2) + Math.min(raw.h/2,appliedBearing2/2) : null;
+    const supportOverlapResult={value:supportOverlap,formula:'b_overlap = max(0; min(b_w; x_s + b_s) − max(0; x_s))',
+      substitution:'max(0; min('+n(raw.ringWidth)+'; '+n(raw.wallOffset)+' + '+n(raw.wall)+') − max(0; '+n(raw.wallOffset)+')) = '+n(supportOverlap),
+      status:supportOverlap===null?REVIEW:supportOverlap>0?PASS:FAIL,unit:'mm'};
+    const a1Candidate=known(raw.h)&&known(raw.bearing1)?Math.min(raw.h/2,raw.bearing1/2):null;
+    const a2Candidate=known(raw.h)&&known(appliedBearing2)?Math.min(raw.h/2,appliedBearing2/2):null;
+    const a1={value:a1Candidate,formula:'a₁ = min(h/2; t₁/2)',
+      substitution:'min('+n(raw.h)+'/2; '+n(raw.bearing1)+'/2) = '+n(a1Candidate),status:a1Candidate===null?REVIEW:PASS,unit:'mm'};
+    const a2Value=supportBearingStatus===FAIL?null:a2Candidate;
+    const a2={value:a2Value,formula:'a₂ = min(h/2; t₂/2)',
+      substitution:supportBearingStatus===FAIL?'geometria t₂ sprzeczna; składnik nieprzyjęty':
+        'min('+n(raw.h)+'/2; '+n(appliedBearing2)+'/2) = '+n(a2Value),
+      status:a2Value===null?(supportBearingStatus===FAIL?FAIL:REVIEW):supportBearingStatus,unit:'mm'};
+    const autoSpanCandidate = raw.edges.includes('support') && raw.simple && supportBearingStatus === PASS && known(raw.ln) && known(a1.value) && known(a2.value)
+      ? raw.ln + a1.value + a2.value : null;
     // A contradictory real support geometry must not be silently used as t₂.
     const autoSpan = supportBearingStatus === FAIL ? null : autoSpanCandidate;
+    const automaticSpan={value:autoSpan,formula:'l_eff,auto = l_n + a₁ + a₂',
+      substitution:n(raw.ln)+' + '+n(a1.value)+' + '+n(a2.value)+' = '+n(autoSpan),
+      status:autoSpan===null?(supportBearingStatus===FAIL?FAIL:REVIEW):supportBearingStatus,unit:'mm'};
     const leffMode = raw.leffMode ?? 'manual';
     const appliedSpan = leffMode === 'manual' ? raw.leff : autoSpan;
     const extensionMode = raw.extensionMode ?? (known(raw.extension) ? 'manual' : 'proposal');
@@ -589,9 +604,8 @@
             supportBearingStatus === FAIL ? 't₂ nie odpowiada geometrycznemu nakładaniu; automatyczne l_eff nie zostanie użyte.' :
               'Potwierdź geometrię drugiego oparcia lub podaj niezależny, uzasadniony model.'
         });
-      common.step('Rozpiętość w schemacie swobodnie podpartym', 'l_eff = l_n + a₁ + a₂; aᵢ=min(h/2;tᵢ/2)',
-        n(p.ln) + ' + min(' + n(p.h/2) + '; ' + n(p.bearing1) + '/2) + min(' + n(p.h/2) + '; ' + n(p.bearing2) + '/2)',
-        autoSpan, 'mm', ec('5.3.2.2, rys. 5.4'),
+      common.step('Rozpiętość w schemacie swobodnie podpartym', automaticSpan.formula,
+        automaticSpan.substitution, automaticSpan.value, 'mm', ec('5.3.2.2, rys. 5.4'),
         'Wymaga dwóch rzeczywistych swobodnych podpór oraz jawnych szerokości t₁ i t₂. Wolna krawędź A nie jest podporą.', {status:autoSpan===null ? (supportBearingStatus === FAIL ? FAIL : REVIEW) : supportBearingStatus});
       if (p.leffMode === 'manual') {
         common.step('Ręczna rozpiętość efektywna', 'l_eff,applied = l_eff,user', n(p.leff), p.leff, 'mm', 'Dane użytkownika',
@@ -805,6 +819,14 @@
       chord.reason+' l_eff,Ch nie wpływa na EC2, M/V/F, zbrojenie, zakotwienie, l_s ani h.', {status:chord.status});
     const freeBase=known(p.freeLd)?0.2*p.freeLd:null;
     const freeAdopted=[freeBase,p.freeExtension].filter(known).reduce((max,value)=>Math.max(max,value),null);
+    const freeEdgeExtension={
+      base:{value:freeBase,formula:'l_s,free,base = 0,2 l_d',
+        substitution:freeBase===null?'brak podanego l_d':'0,2 × '+n(p.freeLd)+' = '+n(freeBase),
+        status:REVIEW,unit:'mm'},
+      adopted:{value:freeAdopted,formula:'l_s,free,przyj = max(0,2 l_d; korekta)',
+        substitution:'max('+n(freeBase)+'; '+n(p.freeExtension)+') = '+n(freeAdopted),
+        status:REVIEW,unit:'mm'}
+    };
     if(p.edges.includes('free')) {
       common.step('Swobodna krawędź · jawne założenie detalu dla l_s', 'l_s,free,base = 0,2 l_d',
         freeBase===null?'brak podanego l_d':'0,2 × '+n(p.freeLd), freeBase, 'mm', 'Założenie detalu; brak wymogu EC2 0,2 l_d dla wolnej krawędzi',
@@ -826,7 +848,8 @@
       ...(edge.id === 'support' ? [supportExtensionProposalGeometryStatus, supportExtensionGeometryStatus] : [])
     ]) }));
     const status = mergeStatus([spanCapacityStatus, ...finalEdges.map(edge => edge.status)]);
-    return { input: p, materials: m, common: common.entries, axes, barGeometry, span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus,
+    return { input: p, materials: m, common: common.entries, axes, barGeometry, supportGeometry:{overlap:supportOverlapResult,a1,a2,automaticSpan}, freeEdgeExtension,
+      span, spanAs, dBottom, Mref, spanCapacityStatus, spanGeometry, autoSpan, supportOverlap, derivedBearing2, supportBearingStatus, legacyOtherSupportStatus,
       supportExtension: { required: extensionRequired, proposal: extensionProposal, adopted: adoptedExtension, mode: extensionMode, confirmed: extensionConfirmed,
         available: p.lGeom, proposalGeometryStatus: supportExtensionProposalGeometryStatus, adoptedGeometryStatus: supportExtensionGeometryStatus },
       edges: finalEdges, chodor: chord, status };

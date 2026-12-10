@@ -197,8 +197,15 @@ async function run() {
     const legacyRoundTrip=JSON.parse((await downloaded('save')).toString());
     assert.equal(legacyRoundTrip.input.otherSupport,40,'unused legacy geometry is preserved through JSON export');
     assert.match(await page.locator('#span-formula').textContent(),/t₂ = b_overlap.*50 mm/);
-    assert.match(await page.locator('#span-formula').textContent(),/l_eff,auto.*4105 mm/);
+    assert.match(await page.locator('#span-formula text:nth-of-type(2)').textContent(),/a₁ = min\(h\/2; t₁\/2\).*80 mm/);
+    assert.match(await page.locator('#span-formula text:nth-of-type(3)').textContent(),/a₂ = min\(h\/2; t₂\/2\).*25 mm/);
+    assert.match(await page.locator('#span-formula text:nth-of-type(4)').textContent(),/l_eff,auto.*4105 mm/);
+    assert.match(await page.locator('text[x="44"][y="1178"]').textContent(),/SPEŁNIA/,'span footnote reflects the current core support status');
     assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 830 mm · do potwierdzenia/);
+    await importData({...structuredClone(derivedSupport),bearing2Mode:'manual',bearing2:250});
+    assert.match(await page.locator('#span-formula text:nth-of-type(3)').textContent(),/sprzeczna; składnik nieprzyjęty/,'conflicting manual t2 is withheld from core span components');
+    assert.match(await page.locator('#span-formula text:nth-of-type(4)').textContent(),/brak danych/,'conflicting t2 does not produce a displayed automatic span');
+    await importData(derivedSupport);
     await page.getByRole('button',{name:'Potwierdź propozycję zasięgu B'}).click();
     assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 830 mm · potwierdzona/);
     assert.match(await page.locator('#span-effective-field-1').textContent(),/l_eff,auto wg §5\.3\.2\.2 = 4105 mm/);
@@ -235,6 +242,7 @@ async function run() {
     assert.equal(await page.getByLabel('A · l_d dla jawnego założenia 0,2·l_d [mm]').inputValue(),'4000');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/lₛ,free,przyj = 800 mm/);
+    assert.match(await page.locator('text[x="44"][y="1203"]').textContent(),/0,2 × 4000 = 800 mm/,'SVG footnote renders core-provided free-edge assumption');
     const ec2BeforeChodor=(await page.locator('#summary').innerText()).split('\nSGU —')[0];
     await page.locator('#fields details').filter({hasText:'Plan płyty — Chodor'}).locator('summary').click();
     await page.getByLabel('lₓ — wymiar X dla Chodora [mm]').fill('6000');

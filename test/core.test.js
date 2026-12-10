@@ -482,10 +482,15 @@ test('confirmed overlap supplies readonly t2, while missing confirmation and inv
   let r=calculate(p);
   assert.equal(r.supportOverlap,250); assert.equal(r.derivedBearing2,250); assert.equal(r.input.bearing2,250);
   assert.equal(r.autoSpan,4160); assert.equal(r.supportBearingStatus,PASS);
+  assert.equal(r.supportGeometry.a1.value,80); assert.equal(r.supportGeometry.a2.value,80);
+  assert.equal(r.supportGeometry.automaticSpan.value,r.autoSpan);
+  assert.match(r.supportGeometry.overlap.substitution,/250.*250.*0.*250/);
   p.h=240; r=calculate(p); assert.equal(r.autoSpan,4240);
   p.h=160;
   p.wallOffset=200; r=calculate(p); assert.equal(r.supportOverlap,50); assert.equal(r.input.bearing2,50); assert.equal(r.autoSpan,4105);
   p.bearing2Mode='manual'; p.bearing2=250; r=calculate(p); assert.equal(r.supportBearingStatus,FAIL); assert.equal(r.autoSpan,null);
+  assert.equal(r.supportGeometry.a2.value,null,'conflicting t2 is withheld from the adopted span components');
+  assert.equal(r.supportGeometry.automaticSpan.value,null);
   p.bearing2Mode='auto-overlap'; p.secondSupportConfirmed=false; r=calculate(p); assert.equal(r.derivedBearing2,null); assert.equal(r.supportBearingStatus,REVIEW); assert.equal(r.autoSpan,null);
   p.secondSupportConfirmed=true; p.wallOffset=250; r=calculate(p); assert.equal(r.supportOverlap,0); assert.equal(r.supportBearingStatus,FAIL); assert.equal(r.autoSpan,null);
   p.wallOffset=null; r=calculate(p); assert.equal(r.supportOverlap,null); assert.equal(r.supportBearingStatus,REVIEW); assert.equal(r.autoSpan,null);
@@ -550,6 +555,9 @@ test('right extension follows applied EC2 l_eff; free-edge extension stays a sep
   p.extension=800; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,PASS);
   p.extension=null; assert.equal(calculate(p).edges[0].layers[0].entries.find(x=>x.title==='Kontrola zasięgu').status,REVIEW);
   const free=calculate(input({edges:['free'],freeLd:4000,freeExtension:800}));
+  assert.equal(free.freeEdgeExtension.base.value,800);
+  assert.equal(free.freeEdgeExtension.adopted.value,800);
+  assert.match(free.freeEdgeExtension.adopted.substitution,/800.*800/);
   const assumption=free.common.find(x=>x.title.includes('jawne założenie detalu dla l_s'));
   assert.equal(assumption.value,800); assert.equal(assumption.status,REVIEW);
   assert.match(assumption.source,/brak wymogu EC2/);
