@@ -160,5 +160,23 @@
       "inputs": { "b_w_mm": 250, "cover_mm": 25, "phi_mm": 12, "startOffset_mm": 200, "L_mm": 100 },
       "expected": { "outerConcreteMargin_mm": -81, "lbdRequired": null, "routeLengthAvailable_mm": 100, "status": "NIE SPEŁNIA" }
     }
-  ]
+  ],
+  "issue_3": {
+    "automatic_effective_span": {
+      "inputs": { "h_mm": 240, "ln_mm": 3760, "bearing1_mm": 240, "bearing2_mm": 240 },
+      "expected": { "a1_mm": 120, "a2_mm": 120, "leff_mm": 4000 }
+    },
+    "chodor_perimeter_example": {
+      "inputs": { "lx_mm": 6000, "ly_mm": 4000, "plan": "perimeter" },
+      "expected": { "ratio": 1.5, "s": 0.878, "leff_ch_mm": 3512, "affects_ec2": false }
+    },
+    "right_extension_boundary": {
+      "inputs": { "leff_mm": 4000 },
+      "expected": { "required_mm": 800, "700_status": "NIE SPEŁNIA", "800_status": "SPEŁNIA" }
+    },
+    "free_edge_extension": {
+      "inputs": { "ld_mm": 4000, "ls_free_mm": 800 },
+      "expected": { "source": "Założenie detalu", "status": "DO SPRAWDZENIA", "ec2_minimum": false }
+    }
+  }
 }

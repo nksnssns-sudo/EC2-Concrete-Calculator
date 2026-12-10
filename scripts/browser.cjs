@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
 const { defaults } = require('../src/core');
 
@@ -14,7 +15,7 @@ async function run() {
     try { await fs.access(candidate); executablePath=candidate; break; } catch {}
   }
   const browser = await chromium.launch({...(executablePath?{executablePath}:{}),args:['--no-sandbox']});
-  const files = ['/index.html','/style.css','/src/core.js','/src/drawing.js','/src/report.js','/src/ui.js'];
+  const files = ['/index.html','/style.css','/src/core.js','/src/drawing.js','/src/report.js','/src/template.js','/src/ui.js'];
   const server = http.createServer(async (req,res) => {
     if (!files.includes(req.url)) { res.writeHead(404).end(); return; }
     const ext = path.extname(req.url);
@@ -26,16 +27,18 @@ async function run() {
   const origin = 'http://127.0.0.1:'+server.address().port;
   try {
     const context = await browser.newContext({acceptDownloads:true, viewport:{width:1150,height:850}});
-    await context.route('**/*', route => route.request().url().startsWith(origin+'/') ? route.continue() : route.abort());
+    const allowedOrigins=new Set([origin]);
+    await context.route('**/*', route => [...allowedOrigins].some(base=>route.request().url().startsWith(base+'/')) ? route.continue() : route.abort());
     const page = await context.newPage();
     const errors = [];
     context.on('page', tab => tab.on('pageerror', error => errors.push(error.message)));
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin+'/index.html');
-    const fixture = {...structuredClone(defaults), edges:['free'], freeModel:true, sameStress:true, simple:true,
+    const fixture = {...structuredClone(defaults), edges:['free'], leffMode:'manual', freeModel:true, sameStress:true, simple:true,
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
     fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
+    fixture.lGeom=3760; fixture.freeLd=4000;
     fixture.Msupport=0; fixture.FsupportBottom=100;
     const down={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
     fixture.geometry.free.bottom.basic={...down};
@@ -50,7 +53,126 @@ async function run() {
       await page.getByRole('button',{name:'Oblicz',exact:true}).click();
       await page.locator('#results h2').waitFor();
     }
+    const downloaded = async id => {
+      const promise=page.waitForEvent('download');
+      await page.locator('#'+id).click();
+      const item=await promise;
+      assert.equal(await item.failure(),null);
+      return fs.readFile(await item.path());
+    };
+    const legacy={...structuredClone(fixture)};
+    for (const key of ['leffMode','bearing1','bearing2','lx','ly','plateWork','lGeom','freeLd','freeExtension']) delete legacy[key];
+    await importData(legacy);
+    assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
+    assert.equal(await page.getByLabel('Grubość h [mm]').inputValue(),String(fixture.h));
     await importData(fixture);
+    const directionalFixture={...structuredClone(fixture),direction:'X',ln:4100,bearing1:200,bearing2:200,leff:4300,leffMode:'manual'};
+    await importData(directionalFixture);
+    const directionSelect=page.locator('#fields > details').first().locator('select').nth(1);
+    await directionSelect.selectOption('Y');
+    assert.equal(await page.getByLabel('Rozpiętość w świetle l_n [mm]').inputValue(),'','first visit to Y requires its own span data');
+    await page.getByLabel('Rozpiętość w świetle l_n [mm]').fill('3200');
+    await page.getByLabel('Rozpiętość w świetle l_n [mm]').dispatchEvent('input');
+    for (const [label,value] of [['Góra · średnica [mm]','8'],['Góra · rozstaw [mm]','400'],['Dół · średnica [mm]','12'],['Dół · rozstaw [mm]','200']]) {
+      await page.getByLabel(label).fill(value);
+      await page.getByLabel(label).dispatchEvent('input');
+    }
+    await page.getByLabel('Góra · pręty dochodzą do przekroju zakotwienia').check();
+    await page.getByLabel('Dół · pręty dochodzą do przekroju zakotwienia').check();
+    const directionalJson=JSON.parse(await downloaded('save'));
+    assert.equal(directionalJson.input.directionData.X.ln,4100,'JSON retains X data');
+    assert.equal(directionalJson.input.directionData.Y.ln,3200,'JSON retains Y data');
+    await importData(directionalJson.input);
+    await directionSelect.selectOption('X');
+    assert.equal(await page.getByLabel('Rozpiętość w świetle l_n [mm]').inputValue(),'4100','switching back restores X instead of reusing Y');
+    await importData(fixture);
+    await page.locator('#support-anchor-field-1').click();
+    assert.equal(await page.locator('#fields details.sub').filter({hasText:'B · pręty górne'}).evaluate(node=>node.open),true,
+      'the right SVG anchorage callout opens the B geometry group');
+    assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','inactive B edge has no stale extension dimension');
+    assert.equal(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none',
+      'template example rods are not presented as validated anchorage routes');
+    assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1010');
+    assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('width'),'120');
+    assert.equal(await page.locator('#reference-section #ring-left').getAttribute('height'),'120');
+    assert.equal(await page.locator('#reference-section #slab-section').getAttribute('height'),'96');
+    for (const [height,offset,x] of [['160','-25','1010'],['300','0','1020'],['400','25','1030']]) {
+      await page.getByLabel('Grubość h [mm]').fill(height);
+      await page.getByLabel('Grubość h [mm]').dispatchEvent('input');
+      await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill(offset);
+      await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+      assert.equal(await page.locator('#reference-section #slab-section').getAttribute('height'),String(Number(height)*.4));
+      assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),x);
+    }
+    assert.match(await page.locator('#interactive-diagram').innerText(),/nie w skali/);
+    await importData(fixture);
+    const supportedPreview={...structuredClone(fixture),edges:['support'],leffMode:'manual',leff:5000,extension:700,lGeom:800,
+      simple:true,partial:true,wall:250,wallOffset:200,bearing1:240,bearing2:50};
+    await importData(supportedPreview);
+    assert.match(await page.locator('#extension-field-1').textContent(),/0,2 × 5000 = 1000 mm/);
+    assert.match(await page.locator('#upper-extension-dimension').textContent(),/lₛ,przyj = 700 mm/);
+    await page.getByLabel('B · zasięg przyjęty od lica [mm]').fill('');
+    await page.getByLabel('B · zasięg przyjęty od lica [mm]').dispatchEvent('input');
+    assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','empty adopted extension clears the dimension instead of retaining 700 mm');
+    assert.equal(await page.locator('#diagram-svg').isDisabled(),false,'valid incomplete data may export a current SVG with its review status');
+    await importData(fixture);
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1020');
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('25');
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1030');
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('-25');
+    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    await page.getByLabel('Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]').fill('3760');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#interactive-diagram').innerText(),/l_geom = 3760 mm/);
+    await page.locator('#free-upper-extension-dimension').click();
+    assert.equal(await page.getByLabel('A · l_d dla jawnego założenia 0,2·l_d [mm]').inputValue(),'4000');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#interactive-diagram').innerText(),/lₛ,free,przyj = 800 mm/);
+    const ec2BeforeChodor=await page.locator('#summary').innerText();
+    await page.locator('#fields details').filter({hasText:'Plan płyty — Chodor'}).locator('summary').click();
+    await page.getByLabel('lₓ — wymiar X dla Chodora [mm]').fill('6000');
+    await page.getByLabel('lᵧ — wymiar Y dla Chodora [mm]').fill('4000');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#interactive-diagram').innerText(),/3512 mm/);
+    assert.equal(await page.locator('#summary').innerText(),ec2BeforeChodor,'Chodor inputs do not change EC2 results');
+    await page.getByLabel('Schemat płyty').selectOption('corners');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.equal(await page.locator('#plan-corner-supports circle').count(),4);
+    await page.getByLabel('Schemat płyty').selectOption('one-way');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#interactive-diagram').innerText(),/NIE DOTYCZY/);
+    await page.getByLabel('Schemat płyty').selectOption('perimeter');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    await page.locator('#plate-plan-chodor text[y="263"]').click();
+    assert.equal(await page.getByLabel('Schemat płyty').inputValue(),'corners','the corner option is selectable in the SVG');
+    await page.getByLabel('Schemat płyty').selectOption('perimeter');
+    assert.ok(await page.locator('#interactive-diagram svg').count());
+    await page.locator('#interactive-diagram svg').screenshot({path:path.join(out,'interactive-desktop.png')});
+    const diagramSvg=await downloaded('diagram-svg');
+    assert.match(diagramSvg.toString(),/<svg[^>]+viewBox="0 0 1200 1732"/);
+    const diagramPng=await downloaded('diagram-png');
+    assert.equal(diagramPng.subarray(1,4).toString(),'PNG');
+    assert.equal(diagramPng.readUInt32BE(16),1200);
+    assert.equal(diagramPng.readUInt32BE(20),1732);
+    await fs.writeFile(path.join(out,'interactive-desktop.png'),diagramPng);
+    await page.locator('#stirrups-field-1').click();
+    assert.match(await page.locator('#message').innerText(),/Otworzono podpisane pole/);
+    await page.getByLabel('Średnica strzemion [mm]').fill('10');
+    await page.getByLabel('Średnica strzemion [mm]').dispatchEvent('input');
+    await page.getByRole('button',{name:'Oblicz',exact:true}).click();
+    assert.match(await page.locator('#interactive-diagram').innerText(),/Ø strzemion = 10 mm/);
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#interactive').evaluate(node=>{window.scrollTo(0,node.offsetTop);const diagram=node.querySelector('#interactive-diagram');diagram.scrollTop=0;diagram.scrollLeft=0});
+    await page.screenshot({path:path.join(out,'interactive-mobile.png')});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    const pan=await page.locator('#interactive-diagram').evaluate(node=>{node.scrollLeft=node.scrollWidth;return node.scrollLeft});
+    assert.ok(pan>0,'mobile SVG can pan horizontally without widening the page');
+    await page.screenshot({path:path.join(out,'interactive-mobile-right.png')});
     assert.match(await page.locator('#summary').innerText(),/360/);
     const freeLayout=await page.locator('#drawing svg').evaluate(svg=>{
       const box=selector=>svg.querySelector(selector).getBBox();
@@ -75,15 +197,9 @@ async function run() {
     const toc = popup.getByRole('link',{name:'3 Krawędź swobodna'});
     await toc.click();
     assert.ok(await popup.locator('#r3').isVisible());
-    const downloaded = async id => {
-      const promise=page.waitForEvent('download');
-      await page.locator('#'+id).click();
-      const item=await promise;
-      assert.equal(await item.failure(),null);
-      return fs.readFile(await item.path());
-    };
     const exportedHtml=(await downloaded('html')).toString();
     assert.match(exportedHtml,/<math/);
+    assert.match(exportedHtml,/Schemat wywołań v8/);
     assert.ok(exportedHtml.includes('https://usingeurocodes.com/'));
     assert.match(exportedHtml,/href="https:\/\/www\.romatrestrutture\.eu/);
     const tocHtml=exportedHtml.slice(exportedHtml.indexOf('<section id="r7"'),exportedHtml.indexOf('<section id="r8"'));
@@ -134,6 +250,7 @@ async function run() {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     await page.getByLabel('Grubość h [mm]').fill('30');
     assert.equal(await page.locator('#results').isVisible(),false);
+    assert.equal(await page.locator('#diagram-svg').isDisabled(),true,'invalid input blocks diagram export');
     assert.match(await popup.locator('body').innerText(),/Oblicz ponownie/);
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#message').innerText(),/otulin/);
@@ -150,6 +267,27 @@ async function run() {
     assert.match(failedSvg,/data-shape="bend90" data-edge="support"[^>]+stroke="#b42318"/);
     assert.match(failedSvg,/NIE SPEŁNIA/);
     assert.deepEqual(errors,[]);
+    const extracted=await fs.mkdtemp(path.join(os.tmpdir(),'ec2-offline-'));
+    let offlineServer;
+    try {
+      execFileSync('unzip',['-q',path.resolve('release/ec2-concrete-calculator-v0.2.0-beta.zip'),'-d',extracted]);
+      const bundle=path.join(extracted,'EC2-Concrete-Calculator-v0.2.0-beta');
+      offlineServer=http.createServer(async(req,res)=>{
+        const target=path.resolve(bundle,'.'+decodeURIComponent(req.url.split('?')[0]));
+        if(!target.startsWith(bundle+path.sep)){res.writeHead(403).end();return;}
+        try { const ext=path.extname(target),types={'.html':'text/html','.css':'text/css','.js':'text/javascript'};res.writeHead(200,{'Content-Type':(types[ext]||'application/octet-stream')+'; charset=utf-8'});res.end(await fs.readFile(target)); }
+        catch {res.writeHead(404).end();}
+      });
+      await new Promise(resolve=>offlineServer.listen(0,'127.0.0.1',resolve));
+      const offlineOrigin='http://127.0.0.1:'+offlineServer.address().port; allowedOrigins.add(offlineOrigin);
+      const offline=await context.newPage();
+      const external=[]; offline.on('request',request=>{if(!request.url().startsWith(offlineOrigin+'/')&&!request.url().startsWith('data:'))external.push(request.url());});
+      await offline.goto(offlineOrigin+'/index.html');
+      assert.equal(await offline.locator('#interactive-diagram svg').count(),1,'ZIP launches from its local bundle');
+      await offline.getByRole('button',{name:'Oblicz',exact:true}).click();
+      assert.equal(await offline.locator('#results').isVisible(),true);
+      assert.deepEqual(external,[],'offline package makes no network requests');
+    } finally { if(offlineServer) offlineServer.close(); await fs.rm(extracted,{recursive:true,force:true}); }
     console.log('Offline Chromium: formularz, raport, JSON, HTML/SVG/PNG, widok mobilny i walidacja przeszły. Zrzuty: '+out);
   } finally { await browser.close(); server.close(); }
 }
