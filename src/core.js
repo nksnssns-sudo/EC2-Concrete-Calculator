@@ -274,8 +274,9 @@
       const start = detail.startOffset, y = detail.centerY;
       const radius = known(mandrel) && mandrel > 0 ? (mandrel + bar.phi) / 2 : null;
       const validLengths = known(straight) && straight >= 0 && known(tail) && tail >= 0;
-      const trajectoryKnown = known(start) && known(y) && validLengths && known(radius) && ['up','down'].includes(detail.direction);
-      const length = trajectoryKnown ? straight + Math.PI * radius / 2 + tail : null;
+      const lengthKnown = validLengths && known(radius);
+      const trajectoryKnown = known(start) && known(y) && lengthKnown && ['up','down'].includes(detail.direction);
+      const length = lengthKnown ? straight + Math.PI * radius / 2 + tail : null;
       const pathModel = trajectoryKnown ? {
         shape:'bend90', start, y, direction:detail.direction, radius, barRadius:bar.phi/2,
         tangentX:start+straight, endX:start+straight+radius,
@@ -287,7 +288,7 @@
       } : null;
       const failures=[];
       let needsReview=!trajectoryKnown;
-      if (trajectoryKnown) {
+      if(lengthKnown) {
         r.step(label+' · promień osi łuku','R=(D+φ)/2','('+n(mandrel)+'+'+n(bar.phi)+')/2',radius,'mm',source,'D i φ są średnicami.');
         r.step(label+' · długość osi zakotwienia','l_dost=L₁+πR/2+L₂',n(straight)+'+π×'+n(radius)+'/2+'+n(tail),length,'mm',source,'L₁,L₂,R w mm.');
         if(known(bar.adopted)) {
@@ -306,10 +307,11 @@
           r.check(label+' · '+name,'m','≥','0',value,0,'mm',source,'Sprawdzenie obwiedni pręta z otuliną.');
           if(state===FAIL) failures.push(FAIL);
         };
-        pathModel.concreteMargins=[start<=0?null:pathModel.minX-cover,known(p.ringWidth)?p.ringWidth-cover-pathModel.maxX:null, pathModel.minY-cover,known(p.ringHeight)?p.ringHeight-cover-pathModel.maxY:null];
+        const innerMargin=start<=0 || pathModel.minX<cover ? null : pathModel.minX-cover;
+        pathModel.concreteMargins=[innerMargin,known(p.ringWidth)?p.ringWidth-cover-pathModel.maxX:null, pathModel.minY-cover,known(p.ringHeight)?p.ringHeight-cover-pathModel.maxY:null];
         if(known(p.ringWidth)) {
-          if(start<=0) { needsReview=true; r.step(label+' · połączenie z płytą przy licu wewnętrznym','x=0 jest stykiem monolitycznym',n(start),null,'mm',source,'Sprawdź ciągłość betonu płyty i wieńca oraz wspólną oś pręta.',{status:REVIEW,conclusion:'Wewnętrzny styk nie jest odsłoniętą powierzchnią wieńca; ciągłość monolityczna wymaga potwierdzenia.'}); }
-          else margin('otulina od wewnętrznego lica wieńca',pathModel.minX-cover);
+          if(innerMargin===null) { needsReview=true; r.step(label+' · otulina przy styku z płytą','ciągłość monolityczna przy x=0',n(start),null,'mm',source,'Lico wewnętrzne nie jest domyślnie odsłoniętą powierzchnią wieńca; potwierdź ciągłość betonu.',{status:REVIEW,conclusion:'Wymaga potwierdzenia ciągłość monolityczna przy styku z płytą.'}); }
+          else margin('otulina od wewnętrznego lica wieńca',innerMargin);
           margin('otulina od zewnętrznego lica wieńca',p.ringWidth-cover-pathModel.maxX);
           if(start>p.ringWidth) failures.push(FAIL);
         } else needsReview=true;
@@ -318,9 +320,10 @@
           margin('otulina od dolnego lica',p.ringHeight-cover-pathModel.maxY);
         } else needsReview=true;
         if(known(p.stirrupDiameter)) {
-          const cageClear=cover+p.stirrupDiameter+radiusBar;
+          // Swept path bounds already include φ/2, so only cover and full stirrup diameter remain.
+          const cageClear=cover+p.stirrupDiameter;
           const margins=[
-            start<=0?null:pathModel.minX-cageClear,
+            start<=0 || pathModel.minX<cageClear?null:pathModel.minX-cageClear,
             known(p.ringWidth)?p.ringWidth-cageClear-pathModel.maxX:null,
             pathModel.minY-cageClear,
             known(p.ringHeight)?p.ringHeight-cageClear-pathModel.maxY:null
@@ -365,10 +368,38 @@
           'Długość geometryczna zapewnia wymaganą długość zakotwienia.') : REVIEW;
       const lengthFailed = lengthStatus === FAIL;
       if (![start, straight, ringWidth, ringHeight, detail.centerY].every(known) || straight < 0) {
+        const radius=bar.phi/2;
+        const cover=known(detail.coverRequired)?Math.max(p.cover,detail.coverRequired):p.cover;
+        const concreteClear=cover+radius;
+        const stirrupClear=known(p.stirrupDiameter)?cover+p.stirrupDiameter+radius:null;
+        const end=known(start)&&known(straight)?start+straight:null;
+        let failed=lengthFailed || detail.envelope==='fail';
+        if(known(start)&&known(straight)&&known(ringWidth)&&straight>=0) {
+          const margin=ringWidth-concreteClear-end;
+          r.check(label+' · otulina betonu wzdłużna','b_w − c_req − φ/2 − x_pocz − L','≥','0',margin,0,'mm',source,'Pręt mieści się w betonie z wymaganą otuliną.');
+          if(margin<0) failed=true;
+          if(known(stirrupClear)) {
+            const cageMargin=ringWidth-stirrupClear-end;
+            const confirmed=detail.stirrupEnvelopeConfirmed===true;
+            r.step(label+' · obwiednia założonych strzemion wzdłużna','m_x,strz ≥ 0',n(cageMargin),cageMargin,'mm',source,'Założono powierzchnię zewnętrzną klatki w odległości c_req od lica; potwierdź jej położenie.',{status:cageMargin<0&&confirmed?FAIL:REVIEW});
+            if(cageMargin<0&&confirmed) failed=true;
+          }
+        }
+        if(known(detail.centerY)&&known(ringHeight)) {
+          const margin=Math.min(detail.centerY-concreteClear,ringHeight-concreteClear-detail.centerY);
+          r.check(label+' · otulina betonu pionowa','min(y−c_req−φ/2; h_w−c_req−φ/2−y)','≥','0',margin,0,'mm',source,'Pręt mieści się w betonie z wymaganą otuliną.');
+          if(margin<0) failed=true;
+          if(known(stirrupClear)) {
+            const cageMargin=Math.min(detail.centerY-stirrupClear,ringHeight-stirrupClear-detail.centerY);
+            const confirmed=detail.stirrupEnvelopeConfirmed===true;
+            r.step(label+' · obwiednia założonych strzemion pionowa','m_y,strz ≥ 0',n(cageMargin),cageMargin,'mm',source,'Położenie rzeczywistej klatki strzemion wymaga potwierdzenia.',{status:cageMargin<0&&confirmed?FAIL:REVIEW});
+            if(cageMargin<0&&confirmed) failed=true;
+          }
+        }
         r.step(label + ' · automatyczne sprawdzenie prostej trasy', 'x_pocz + L ≤ b_w − c_nom − φ/2', 'brak wymaganych danych', null, 'mm', source,
           'Wymagane b_w, h_w, x_pocz względem wewnętrznego lica, y osi pręta i c_req.',
-          {status: REVIEW, conclusion: 'Podaj wymiary wieńca, położenie początku i osi oraz średnicę strzemion.'});
-        return { status: lengthFailed ? FAIL : REVIEW, available: straight, pathModel: known(start) && known(straight) && known(detail.centerY) ? {shape:'straight',start,end:start+straight,y:detail.centerY,radius:bar.phi/2} : null };
+          {status: failed?FAIL:REVIEW, conclusion: 'Podaj brakujące wymiary i położenie osi zakotwienia.'});
+        return { status: failed ? FAIL : REVIEW, available: straight, pathModel: known(start) && known(straight) && known(detail.centerY) ? {shape:'straight',start,end,y:detail.centerY,radius,ringWidth,ringHeight,concreteClear,stirrupClear} : null };
       }
       const radius = bar.phi / 2;
       const requiredCover = known(detail.coverRequired) ? Math.max(p.cover, detail.coverRequired) : p.cover;
