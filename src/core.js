@@ -271,68 +271,104 @@
     const { straight, tail, mandrel, coverRequired, coverActual, ab, envelope } = detail || {};
     const bent = detail?.shape === 'bend90';
     if (bent) {
-      const start = detail.startOffset, y = detail.centerY, ringWidth = p.ringWidth, ringHeight = p.ringHeight;
-      const direction = detail.direction;
-      const radius = known(mandrel) ? (mandrel + bar.phi) / 2 : null;
-      const length = known(straight) && known(tail) && known(radius) ? straight + Math.PI * radius / 2 + tail : null;
-      const lengthPass = known(length) && known(bar.adopted) ? length >= bar.adopted : null;
-      const lengthCheck = lengthPass === null ? REVIEW : r.check(label + ' · długość wymagana', 'l_dost', '≥', 'l_bd,przyj', length, bar.adopted, 'mm', source,
-        'Długość po osi obejmuje odcinki proste i łuk 90°.');
-      const knownPath = [start,y,ringWidth,ringHeight,straight,tail,radius].every(known) && ['up','down'].includes(direction) && straight >= 0 && tail >= 0;
-      const pathModel = knownPath ? {
-        shape:'bend90', start, y, direction, radius, barRadius:bar.phi/2,
+      const start = detail.startOffset, y = detail.centerY;
+      const radius = known(mandrel) && mandrel > 0 ? (mandrel + bar.phi) / 2 : null;
+      const validLengths = known(straight) && straight >= 0 && known(tail) && tail >= 0;
+      const trajectoryKnown = known(start) && known(y) && validLengths && known(radius) && ['up','down'].includes(detail.direction);
+      const length = trajectoryKnown ? straight + Math.PI * radius / 2 + tail : null;
+      const pathModel = trajectoryKnown ? {
+        shape:'bend90', start, y, direction:detail.direction, radius, barRadius:bar.phi/2,
         tangentX:start+straight, endX:start+straight+radius,
-        endY:y+(direction==='down'?1:-1)*(radius+tail),
+        endY:y+(detail.direction==='down'?1:-1)*(radius+tail),
         minX:start-bar.phi/2, maxX:start+straight+radius+bar.phi/2,
-        minY:direction==='down'?y-bar.phi/2:y-radius-tail-bar.phi/2,
-        maxY:direction==='down'?y+radius+tail+bar.phi/2:y+bar.phi/2,
-        ringWidth,ringHeight
+        minY:detail.direction==='down'?y-bar.phi/2:y-radius-tail-bar.phi/2,
+        maxY:detail.direction==='down'?y+radius+tail+bar.phi/2:y+bar.phi/2,
+        ringWidth:p.ringWidth,ringHeight:p.ringHeight,concreteMargins:null,stirrupMargins:null
       } : null;
-      const failures = [];
-      const checks = [];
-      if (knownPath) {
-        const cover = known(detail.coverRequired) ? Math.max(p.cover,detail.coverRequired) : p.cover;
-        const concreteMargins = [pathModel.minX-cover, ringWidth-cover-pathModel.maxX, pathModel.minY-cover, ringHeight-cover-pathModel.maxY];
-        for (let i=0;i<concreteMargins.length;i++) {
-          const chk=r.check(label+' · obwiednia betonu '+['wewnętrzna','zewnętrzna','górna','dolna'][i], 'm_'+i, '≥', '0', concreteMargins[i], 0, 'mm', source, 'Cała obwiednia osiowej trasy powiększona o promień pręta mieści się w betonie z otuliną.');
-          checks.push(chk); if(chk===FAIL) failures.push(chk);
-        }
-        if (known(p.stirrupDiameter)) {
-          const stirrupMargins=[pathModel.minX-cover-p.stirrupDiameter/2,ringWidth-cover-p.stirrupDiameter/2-pathModel.maxX,pathModel.minY-cover-p.stirrupDiameter/2,ringHeight-cover-p.stirrupDiameter/2-pathModel.maxY];
-          for (let i=0;i<stirrupMargins.length;i++) {
-            if(stirrupMargins[i]<0 && detail.stirrupEnvelopeConfirmed) failures.push(FAIL);
-            r.step(label+' · obwiednia założonych strzemion '+['wewnętrzna','zewnętrzna','górna','dolna'][i], 'm_strz ≥ 0', n(stirrupMargins[i]), stirrupMargins[i], 'mm', source,
-              'Przyjęto obwiednię strzemion równoległą do lica z otuliną c_nom i promieniem φ_str/2. Rzeczywiste położenie klatki wymaga potwierdzenia.');
+      const failures=[];
+      let needsReview=!trajectoryKnown;
+      if (trajectoryKnown) {
+        r.step(label+' · promień osi łuku','R=(D+φ)/2','('+n(mandrel)+'+'+n(bar.phi)+')/2',radius,'mm',source,'D i φ są średnicami.');
+        r.step(label+' · długość osi zakotwienia','l_dost=L₁+πR/2+L₂',n(straight)+'+π×'+n(radius)+'/2+'+n(tail),length,'mm',source,'L₁,L₂,R w mm.');
+        if(known(bar.adopted)) {
+          if(length < bar.adopted) failures.push(FAIL);
+          r.check(label+' · długość wymagana','l_dost','≥','l_bd,przyj',length,bar.adopted,'mm',source,'Długość geometryczna spełnia wymaganą długość zakotwienia.');
+        } else needsReview=true;
+      }
+      if (pathModel) {
+        const cover=known(detail.coverRequired)?Math.max(p.cover,detail.coverRequired):p.cover;
+        const radiusBar=bar.phi/2;
+        pathModel.concreteCover=cover;
+        pathModel.stirrupClear=known(p.stirrupDiameter)?cover+p.stirrupDiameter+radiusBar:null;
+        const margin=(name,value)=>{
+          if(value===null){needsReview=true;return;}
+          const state=value<0?FAIL:PASS;
+          r.check(label+' · '+name,'m','≥','0',value,0,'mm',source,'Sprawdzenie obwiedni pręta z otuliną.');
+          if(state===FAIL) failures.push(FAIL);
+        };
+        pathModel.concreteMargins=[start<=0?null:pathModel.minX-cover,known(p.ringWidth)?p.ringWidth-cover-pathModel.maxX:null, pathModel.minY-cover,known(p.ringHeight)?p.ringHeight-cover-pathModel.maxY:null];
+        if(known(p.ringWidth)) {
+          if(start<=0) { needsReview=true; r.step(label+' · połączenie z płytą przy licu wewnętrznym','x=0 jest stykiem monolitycznym',n(start),null,'mm',source,'Sprawdź ciągłość betonu płyty i wieńca oraz wspólną oś pręta.',{status:REVIEW,conclusion:'Wewnętrzny styk nie jest odsłoniętą powierzchnią wieńca; ciągłość monolityczna wymaga potwierdzenia.'}); }
+          else margin('otulina od wewnętrznego lica wieńca',pathModel.minX-cover);
+          margin('otulina od zewnętrznego lica wieńca',p.ringWidth-cover-pathModel.maxX);
+          if(start>p.ringWidth) failures.push(FAIL);
+        } else needsReview=true;
+        if(known(p.ringHeight)) {
+          margin('otulina od górnego lica',pathModel.minY-cover);
+          margin('otulina od dolnego lica',p.ringHeight-cover-pathModel.maxY);
+        } else needsReview=true;
+        if(known(p.stirrupDiameter)) {
+          const cageClear=cover+p.stirrupDiameter+radiusBar;
+          const margins=[
+            start<=0?null:pathModel.minX-cageClear,
+            known(p.ringWidth)?p.ringWidth-cageClear-pathModel.maxX:null,
+            pathModel.minY-cageClear,
+            known(p.ringHeight)?p.ringHeight-cageClear-pathModel.maxY:null
+          ];
+          pathModel.stirrupMargins=margins;
+          for(let i=0;i<margins.length;i++) {
+            const value=margins[i];
+            if(value===null){needsReview=true;continue;}
+            const confirmed=detail.stirrupEnvelopeConfirmed===true;
+            const state=value<0?(confirmed?FAIL:REVIEW):REVIEW;
+            r.step(label+' · luz strzemion '+['wewnętrzny','zewnętrzny','górny','dolny'][i],'m_strz ≥ 0',n(value),value,'mm',source,
+              'Założono położenie zewnętrznej powierzchni klatki w odległości c_nom od lica. Użyto pełnej średnicy strzemienia.',
+              {status:state,conclusion:value<0?(confirmed?'Potwierdzona obwiednia strzemion koliduje z prętem.':'Założona obwiednia koliduje, lecz położenie klatki nie jest potwierdzone.'):'Położenie rzeczywistej klatki strzemion wymaga potwierdzenia.'});
+            if(value<0&&confirmed) failures.push(FAIL); else needsReview=true;
           }
-        }
-      } else r.step(label+' · obwiednia trasy zagiętej', 'x,y,b_w,h_w,L₁,L₂,D,kierunek są określone', 'brak danych lub kierunku', null, '', source,
-        'Wymagane współrzędne, wymiary wieńca, odcinki i kierunek zagięcia.', {status:REVIEW,conclusion:'Uzupełnij dane geometryczne zagięcia.'});
+        } else needsReview=true;
+        if(detail.envelope==='fail') failures.push(FAIL);
+        if(start<0 || pathModel.endX<0) needsReview=true;
+      }
       const minSteel=(bar.phi<=16?4:7)*bar.phi;
-      const steelMandrel=r.check(label+' · średnica trzpienia dla stali','D','≥','D_min',mandrel,minSteel,'mm',source,'Spełniono minimalną średnicę gięcia stali.');
-      if(steelMandrel===FAIL) failures.push(FAIL);
+      if(known(mandrel)&&mandrel>0) {
+        if(mandrel<minSteel) failures.push(FAIL);
+        r.check(label+' · średnica trzpienia dla stali','D','≥','D_min',mandrel,minSteel,'mm',source,'Spełniono minimalną średnicę gięcia stali.');
+      } else needsReview=true;
       const fb=known(detail.forceAtBend)&&detail.forceAtBend>=0?detail.forceAtBend*1000:force;
       const fcd=Math.min(p.fck,55)*p.acc/p.gc;
       const bearing=known(ab)&&ab>0&&known(fb)?fb*(1/ab+1/(2*bar.phi))/fcd:null;
-      const bearingPass=known(bearing)?mandrel>=bearing:null;
-      if(bearingPass===false) failures.push(FAIL);
-      if(bearingPass===null) r.step(label+' · zniszczenie betonu pod zagięciem','D ≥ D_c','brak a_b lub F_bt',null,'mm',source,'Wymagane a_b i siła F_bt.',{status:REVIEW,conclusion:'Uzupełnij dane sprawdzenia docisku betonu.'});
-      else r.check(label+' · trzpień z uwzględnieniem betonu','D','≥','max(D_min; D_c)',mandrel,Math.max(minSteel,bearing),'mm',source,'Średnica trzpienia spełnia sprawdzenie stali i betonu.');
-      if(lengthPass===false) failures.push(FAIL);
-      if(lengthPass===null) r.step(label+' · długość zakotwienia','l_dost ≥ l_bd,przyj','brak odcinków lub trzpienia',null,'mm',source,'Wymagana długość po osi.',{status:REVIEW,conclusion:'Uzupełnij geometrię długości.'});
-      const status=failures.length?FAIL:REVIEW;
-      return {status,available:length,pathModel};
+      if(known(bearing)) {
+        r.step(label+' · średnica trzpienia od docisku betonu','D_c = F_bt(1/a_b+1/(2φ))/f_cd',n(fb)+'×(1/'+n(ab)+'+1/(2×'+n(bar.phi)+'))/'+n(fcd),bearing,'mm',source,'F_bt [N/pręt], a_b [mm], f_cd [MPa].');
+        if(known(mandrel)&&mandrel>0) {
+          if(mandrel<Math.max(minSteel,bearing)) failures.push(FAIL);
+          r.check(label+' · trzpień z uwzględnieniem betonu','D','≥','max(D_min;D_c)',mandrel,Math.max(minSteel,bearing),'mm',source,'Średnica trzpienia spełnia sprawdzenia stali i betonu.');
+        } else needsReview=true;
+      } else needsReview=true;
+      if(detail.envelope==='fail') failures.push(FAIL);
+      return {status:failures.length?FAIL:REVIEW,available:length,pathModel};
     }
     if (detail?.shape === 'straight') {
       const start = detail.startOffset, ringWidth = p.ringWidth, ringHeight = p.ringHeight;
       const lengthStatus = known(straight) && known(bar.adopted)
         ? r.check(label + ' · długość wymagana', 'L', '≥', 'l_bd,przyj', straight, bar.adopted, 'mm', source,
           'Długość geometryczna zapewnia wymaganą długość zakotwienia.') : REVIEW;
-      if (lengthStatus === FAIL) return { status: FAIL, available: straight, pathModel: null };
+      const lengthFailed = lengthStatus === FAIL;
       if (![start, straight, ringWidth, ringHeight, detail.centerY].every(known) || straight < 0) {
         r.step(label + ' · automatyczne sprawdzenie prostej trasy', 'x_pocz + L ≤ b_w − c_nom − φ/2', 'brak wymaganych danych', null, 'mm', source,
           'Wymagane b_w, h_w, x_pocz względem wewnętrznego lica, y osi pręta i c_req.',
           {status: REVIEW, conclusion: 'Podaj wymiary wieńca, położenie początku i osi oraz średnicę strzemion.'});
-        return { status: REVIEW, available: null, pathModel: null };
+        return { status: lengthFailed ? FAIL : REVIEW, available: straight, pathModel: known(start) && known(straight) && known(detail.centerY) ? {shape:'straight',start,end:start+straight,y:detail.centerY,radius:bar.phi/2} : null };
       }
       const radius = bar.phi / 2;
       const requiredCover = known(detail.coverRequired) ? Math.max(p.cover, detail.coverRequired) : p.cover;
@@ -351,53 +387,24 @@
         maxEnd - end, 'mm', source, 'x_pocz liczony od wewnętrznego lica; kierunek dodatni ku zewnętrzu. Oś końca pręta musi mieścić się w betonie z otuliną i poza klatką strzemion.');
       const concreteMarginX = ringWidth - concreteClear - start - straight;
       r.check(label + ' · otulina betonu wzdłużna', 'b_w − c_req − φ/2 − x_pocz − L', '≥', '0', concreteMarginX, 0, 'mm', source, 'Pręt mieści się w betonie z wymaganą otuliną, bez uwzględnienia strzemion.');
-      const longitudinal = known(stirrupClear) ? r.check(label + ' · obwiednia założonych strzemion wzdłużna', 'm_x,strz', '≥', '0', maxEnd - end, 0, 'mm', source, 'Wynik zakłada klatkę strzemion przy otulinie i wymaga sprawdzenia jej położenia.') : REVIEW;
+      const cageMarginX=maxEnd-end;
+      const cageConfirmed=detail.stirrupEnvelopeConfirmed===true;
+      const longitudinal=known(stirrupClear)?(cageMarginX<0&&cageConfirmed?FAIL:REVIEW):REVIEW;
+      r.step(label+' · obwiednia założonych strzemion wzdłużna','m_x,strz ≥ 0',n(cageMarginX),cageMarginX,'mm',source,'Założono powierzchnię zewnętrzną klatki w odległości c_req od lica i użyto pełnej średnicy strzemienia.',{status:longitudinal,conclusion:cageMarginX<0?(cageConfirmed?'Potwierdzona obwiednia strzemion koliduje z prętem.':'Założona obwiednia nie mieści się, lecz położenie klatki wymaga potwierdzenia.'):'Położenie rzeczywistej klatki wymaga potwierdzenia.'});
       const vertical = r.check(label + ' · otulina betonu pionowa', 'm_y = min(y − c_req − φ/2; h_w − c_req − φ/2 − y)', '≥', '0', concreteVerticalMargin, 0, 'mm', source, 'Pręt mieści się w betonie z wymaganą otuliną.');
-      const stirrupVertical = known(stirrupVerticalMargin) ? r.check(label + ' · obwiednia założonych strzemion pionowa', 'm_y,strz', '≥', '0', stirrupVerticalMargin, 0, 'mm', source, 'Wynik zakłada klatkę strzemion przy otulinie i wymaga sprawdzenia jej położenia.') : REVIEW;
+      const stirrupVertical=known(stirrupVerticalMargin)?(stirrupVerticalMargin<0&&cageConfirmed?FAIL:REVIEW):REVIEW;
+      r.step(label+' · obwiednia założonych strzemion pionowa','m_y,strz ≥ 0',n(stirrupVerticalMargin),stirrupVerticalMargin,'mm',source,'Założono powierzchnię zewnętrzną klatki w odległości c_req od lica i użyto pełnej średnicy strzemienia.',{status:stirrupVertical,conclusion:stirrupVerticalMargin<0?(cageConfirmed?'Potwierdzona obwiednia strzemion koliduje z prętem.':'Założona obwiednia nie mieści się, lecz położenie klatki wymaga potwierdzenia.'):'Położenie rzeczywistej klatki wymaga potwierdzenia.'});
       const concreteFails = vertical === FAIL || concreteMarginX < 0;
       const assumedFails = (longitudinal === FAIL || stirrupVertical === FAIL) && detail.stirrupEnvelopeConfirmed;
-      const status = concreteFails || assumedFails ? FAIL : REVIEW;
+      const status = concreteFails || assumedFails || lengthFailed ? FAIL : REVIEW;
       if ((start < 0 || end <= 0 || start >= ringWidth) && status !== FAIL) r.step(label + ' · ciągłość przy początku poza wieńcem', 'x_pocz ≥ 0 albo sprawdzona ciągłość z płytą', n(start), null, 'mm', source, 'Długość poza wieńcem nie została zweryfikowana jako zakotwienie w płycie.', {status: REVIEW, conclusion:'Sprawdź zakotwienie odcinka przed licem wieńca i jego ciągłość z płytą.'});
       if (status === REVIEW) r.step(label + ' · kolizje ze strzemionami', 'odstęp od rzeczywistej klatki strzemion ≥ 0', 'brak położenia klatki i rozstawu strzemion', null, 'mm', source,
         'Znana średnica strzemion nie określa ich rzeczywistego przebiegu ani położenia. Wykazana obwiednia jest założeniem, nie potwierdza braku kolizji.',
         {status: REVIEW, conclusion: 'Potwierdź przebieg i położenie strzemion na detalu.'});
       return { status, available: straight, pathModel };
     }
-    if (!known(straight) || straight < 0 || !['straight', 'bend90'].includes(detail?.shape) ||
-      (bent && (!known(tail) || tail < 0 || !known(mandrel) || mandrel <= 0))) {
-      r.check(label + ' · dostępna długość od początku zakotwienia', 'l_dost', '≥', 'l_bd,przyj', null, bar.adopted, 'mm', source);
-      return { status: REVIEW, available: null };
-    }
-    const arc = bent ? Math.PI * (mandrel + bar.phi) / 4 : 0;
-    const available = r.step(label + ' · długość osi od początku zakotwienia', bent ? 'l_dost = L₁ + π(D + φ)/4 + L₂' : 'l_dost = L₁',
-      bent ? n(straight) + ' + π(' + n(mandrel) + ' + ' + n(bar.phi) + ')/4 + ' + n(tail) : n(straight),
-      straight + arc + (bent ? tail : 0), 'mm', source, 'L₁, L₂ — odcinki proste po osi, D — średnica trzpienia, łuk 90°.');
-    const checks = [
-      r.check(label + ' · długość po osi', 'l_dost', '≥', 'l_bd,przyj', available, bar.adopted, 'mm', source, 'Długość po osi wystarcza.'),
-      r.check(label + ' · otulina', 'c_rzecz', '≥', 'c_wym', coverActual, known(coverRequired) ? Math.max(p.cover, coverRequired) : null,
-        'mm', source, 'Otulina na całej trasie spełnia podany warunek.')
-    ];
-    if (bent) {
-      const minSteel = (bar.phi <= 16 ? 4 : 7) * bar.phi;
-      r.step(label + ' · trzpień ze względu na stal', 'D_s = k φ', (bar.phi <= 16 ? '4' : '7') + ' × ' + n(bar.phi),
-        minSteel, 'mm', source, 'Tablica 8.1N dla prętów niespawanych.');
-      const fb = known(detail.forceAtBend) && detail.forceAtBend >= 0 ? detail.forceAtBend * 1000 : force;
-      const fcd = Math.min(p.fck, 55) * p.acc / p.gc;
-      const bearing = known(ab) && ab > 0 && known(fb) ? fb * (1 / ab + 1 / (2 * bar.phi)) / fcd : null;
-      r.step(label + ' · beton pod zagięciem', 'D_c = F_bt (1/a_b + 1/(2φ))/f_cd',
-        n(fb) + ' × (1/' + n(ab) + ' + 1/(2 × ' + n(bar.phi) + '))/' + n(fcd),
-        bearing, 'mm', source, 'F_bt [N/pręt] na początku łuku, domyślnie pełna siła pręta. a_b [mm] wg 8.3(3).');
-      checks.push(r.check(label + ' · trzpień minimalny ze względu na stal', 'D', '≥', 'D_s', mandrel, minSteel, 'mm', source, 'Trzpień spełnia warunek gięcia stali.'));
-      checks.push(r.check(label + ' · trzpień z uwzględnieniem betonu', 'D', '≥', 'max(D_s; D_c)', mandrel,
-        known(bearing) ? Math.max(bearing, minSteel) : null, 'mm', source, 'Trzpień spełnia oba lokalne warunki.'));
-    }
-    const status = checks.includes(FAIL) || envelope === 'fail' ? FAIL :
-      checks.includes(REVIEW) || envelope !== 'pass' || !p.transverse.trim() || p.alphas.some(a => a < 1) ? REVIEW : PASS;
-    r.step(label + ' · ocena detalu', 'l_dost ≥ l_bd,przyj', n(available) + ' ↔ ' + n(bar.adopted), null, 'mm', source,
-      'Weryfikacja obwiedni, odstępów, przejść przez zbrojenie poprzeczne i redukcji α wymaga danych projektowych.',
-      { status, conclusion: status === FAIL ? 'Zmień kształt, średnicę, wymiary wieńca lub rozkładkę i sprawdź ponownie.' :
-        status === PASS ? 'Sprawdzenia lokalne wykonano dla zadeklarowanego detalu.' : 'Potwierdź obwiednię, otulinę, prześwity i zbrojenie poprzeczne.' });
-    return { status, available };
+    r.check(label+' · geometria trasy', 'dane wymagane', '≥', 'dane dostępne', null, null, '', source, 'Uzupełnij kształt i wymiary trasy.');
+    return {status:REVIEW,available:null,pathModel:null};
   }
 
   const mergeStatus = list => list.includes(FAIL) ? FAIL : list.includes(REVIEW) ? REVIEW : PASS;
