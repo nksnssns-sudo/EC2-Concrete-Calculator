@@ -26,6 +26,8 @@ such record is `CANDIDATE_27836AD.md`; it distinguishes observed candidate
 paths, reused unit evidence and deferred browser evidence from final acceptance.
 `CANDIDATE_764AE13.md` records the subsequently audited final geometry-output
 delta and its exact-SHA CI/archive evidence.
+`CANDIDATE_2C81DD4.md` records the final zero-overlap UI guard and closure of
+the X/Y shared-state documentation finding.
 
 Run `node --test review/dependencies/validate-dependency-map.test.cjs` from
 the repository root. This is deliberately not wired into CI yet. It validates
