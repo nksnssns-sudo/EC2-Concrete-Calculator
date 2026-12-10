@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="title desc">
+  <title id="title">Różnica między l_n i l_geom</title>
+  <desc id="desc">Schemat pokazuje, że l_n jest światłem między podporami, a l_geom jest odległością geometryczną używaną do sprawdzenia zasięgu zakotwienia.</desc>
+  <defs>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1769aa"/></marker>
+    <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c75b12"/></marker>
+    <style>
+      text{font-family:Arial,sans-serif;fill:#203344}.title{font-size:28px;font-weight:700}.label{font-size:22px;font-weight:700}.note{font-size:18px}.small{font-size:16px}.ln{stroke:#1769aa;stroke-width:4}.lg{stroke:#c75b12;stroke-width:4}.dim{fill:none;stroke-width:3}.wall{fill:#cfd8e3;stroke:#506579;stroke-width:2}.ring{fill:#f4c27a;stroke:#9a5c14;stroke-width:2}.bar{stroke:#c21f39;stroke-width:7;stroke-linecap:round}
+    </style>
+  </defs>
+  <rect width="1200" height="620" fill="#fff"/>
+  <text x="600" y="42" text-anchor="middle" class="title">12 i 13 — to nie są dokładnie te same wymiary</text>
+  <text x="600" y="74" text-anchor="middle" class="note">Przykład poglądowy: oba mogą mieć tę samą wartość liczbową, ale mierzą inne odcinki.</text>
+
+  <!-- supports and clear span -->
+  <rect x="90" y="250" width="170" height="170" class="ring"/>
+  <text x="175" y="340" text-anchor="middle" class="label">wieniec</text>
+  <rect x="940" y="210" width="170" height="210" class="wall"/>
+  <text x="1025" y="325" text-anchor="middle" class="label">ściana</text>
+  <rect x="260" y="310" width="680" height="35" fill="#e9eef3" stroke="#8aa0b4" stroke-width="2"/>
+  <text x="600" y="336" text-anchor="middle" class="small">płyta / światło między podporami</text>
+
+  <!-- l_n -->
+  <line x1="260" y1="175" x2="940" y2="175" class="dim ln" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)"/>
+  <line x1="260" y1="185" x2="260" y2="305" stroke="#1769aa" stroke-width="2" stroke-dasharray="6 5"/>
+  <line x1="940" y1="185" x2="940" y2="305" stroke="#1769aa" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="600" y="155" text-anchor="middle" class="label" fill="#1769aa">l_n — rozpiętość w świetle między podporami</text>
+  <text x="600" y="198" text-anchor="middle" class="small" fill="#1769aa">od wewnętrznego lica lewej podpory do wewnętrznego lica prawej podpory</text>
+
+  <!-- l_geom -->
+  <line x1="260" y1="500" x2="940" y2="500" class="dim lg" marker-start="url(#arrow-orange)" marker-end="url(#arrow-orange)"/>
+  <line x1="260" y1="350" x2="260" y2="485" stroke="#c75b12" stroke-width="2" stroke-dasharray="6 5"/>
+  <line x1="940" y1="350" x2="940" y2="485" stroke="#c75b12" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="600" y="540" text-anchor="middle" class="label" fill="#c75b12">l_geom — odległość geometryczna dla zakotwienia</text>
+  <text x="600" y="572" text-anchor="middle" class="small" fill="#c75b12">od wewnętrznego lica wieńca do lica prawej ściany</text>
+
+  <!-- reinforcement hint -->
+  <line x1="250" y1="295" x2="955" y2="295" class="bar"/>
+  <text x="600" y="285" text-anchor="middle" class="small" fill="#c21f39">trasa pręta / sprawdzany zasięg zakotwienia</text>
+</svg>
