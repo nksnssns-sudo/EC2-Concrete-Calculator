@@ -35,11 +35,14 @@ async function run() {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin+'/index.html');
     assert.equal(await page.getByLabel('Tryb główny SGU').inputValue(),'reverse','reverse-load mode is the primary default');
+    const geometryNumbers=page.locator('details').filter({hasText:'Geometria i zbrojenie istniejące'}).locator('.numbered-field .field-number');
+    assert.equal(await geometryNumbers.count(),33,'geometry and existing reinforcement inputs are numbered');
+    assert.deepEqual(await geometryNumbers.allTextContents(),Array.from({length:33},(_,i)=>String(i+1)),'geometry input numbering is sequential');
     const fixture = {...structuredClone(defaults), reverseLoad:{...structuredClone(defaults.reverseLoad),mode:'known'}, edges:['free'], leffMode:'manual', freeModel:true, sameStress:true, simple:true,
       partial:true, spanAreaProxy:true, noShearSteel:true, useBlockZ:true, Mspan:32.55,V:32.55,N:0,
       dTop:210,dMin:211,zBottom:201.62408681331092,leff:4000};
     fixture.ringWidth=250; fixture.ringHeight=300; fixture.wall=300; fixture.wallOffset=-25; fixture.stirrupDiameter=8;
-    fixture.lGeom=3760; fixture.freeLd=4000;
+    fixture.ln=3760; fixture.lGeom=3760; fixture.freeLd=4000;
     fixture.Msupport=0; fixture.FsupportBottom=100;
     const down={shape:'bend90',direction:'down',startOffset:40,centerY:80,straight:90,tail:60,mandrel:80,ab:50,forceAtBend:10};
     fixture.geometry.free.bottom.basic={...down};
@@ -66,57 +69,57 @@ async function run() {
     const legacy={...structuredClone(fixture)};
     for (const key of ['leffMode','bearing1','bearing2','lx','ly','plateWork','lGeom','freeLd','freeExtension','reverseLoad']) delete legacy[key];
     await importData(legacy);
-    assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'manual','legacy JSON preserves its explicitly saved l_eff as manual');
+    assert.equal(await page.getByLabel('Sposób wyznaczenia rozpiętości efektywnej l_eff').inputValue(),'auto','legacy JSON defaults l_eff back to automatic mode');
     assert.equal(await page.getByLabel('Tryb główny SGU').inputValue(),'known','legacy JSON retains the known-load Stage-A path');
-    assert.equal(await page.getByLabel('Grubość h [mm]').inputValue(),String(fixture.h));
+    assert.equal(await page.getByLabel('Grubość płyty h [mm]').inputValue(),String(fixture.h));
     await importData({...structuredClone(fixture),dTop:null,dMin:null,zBottom:null});
-    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'auto','legacy null axis defaults to automatic derivation');
+    assert.equal(await page.getByLabel('Góra warstwa zbrojenia · sposób wyznaczenia osi').inputValue(),'auto','legacy null axis defaults to automatic derivation');
     assert.match(await page.locator('#top-field-2').textContent(),/y_g.*29 mm/);
     assert.match(await page.locator('#top-field-3').textContent(),/d_g.*211 mm/);
     assert.match(await page.locator('#bottom-field-3').textContent(),/d_d.*209 mm/);
     assert.match(await page.locator('#top-field-4').textContent(),/125,664.*mm²\/m/);
     assert.match(await page.locator('#bottom-field-4').textContent(),/565,487.*mm²\/m/);
-    await page.getByLabel('Otulina nominalna c_nom [mm]').fill('30');
-    await page.getByLabel('Otulina nominalna c_nom [mm]').dispatchEvent('input');
+    await page.getByLabel('Otulina nominalna płyty c_nom [mm]').fill('30');
+    await page.getByLabel('Otulina nominalna płyty c_nom [mm]').dispatchEvent('input');
     assert.match(await page.locator('#top-field-2').textContent(),/34 mm/,'auto axis updates on cover edit');
     assert.match(await page.locator('#top-field-3').textContent(),/206 mm/,'effective depth follows the auto axis');
-    await page.getByLabel('Góra · źródło osi').selectOption('manual');
-    const topAxisInput=page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]');
+    await page.locator('#top-axisMode-manual').check();
+    const topAxisInput=page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]');
     assert.equal(await topAxisInput.evaluate(el=>el.closest('label').hidden),false);
     await topAxisInput.fill('35'); await topAxisInput.dispatchEvent('input');
-    await page.getByLabel('Otulina nominalna c_nom [mm]').fill('31');
-    await page.getByLabel('Otulina nominalna c_nom [mm]').dispatchEvent('input');
+    await page.getByLabel('Otulina nominalna płyty c_nom [mm]').fill('31');
+    await page.getByLabel('Otulina nominalna płyty c_nom [mm]').dispatchEvent('input');
     assert.match(await page.locator('#top-field-2').textContent(),/35 \(dana ręczna\)/,'manual axis stays fixed when cover changes');
     await page.getByRole('button',{name:'Przywróć oś górną automatyczną'}).click();
-    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'auto');
+    assert.equal(await page.getByLabel('Góra warstwa zbrojenia · sposób wyznaczenia osi').inputValue(),'auto');
     assert.equal(await topAxisInput.evaluate(el=>el.closest('label').hidden),true);
     assert.match(await page.locator('#top-field-2').textContent(),/35 mm/,'reset-to-auto restores current cover-derived axis');
     const directionalFixture={...structuredClone(fixture),direction:'X',ln:4100,bearing1:200,bearing2:200,leff:4300,leffMode:'manual'};
     await importData(directionalFixture);
     const directionSelect=page.locator('#fields > details').first().locator('select').nth(1);
     await directionSelect.selectOption('Y');
-    assert.equal(await page.getByLabel('Rozpiętość w świetle l_n [mm]').inputValue(),'','first visit to Y requires its own span data');
-    await page.getByLabel('Rozpiętość w świetle l_n [mm]').fill('3200');
-    await page.getByLabel('Rozpiętość w świetle l_n [mm]').dispatchEvent('input');
-    for (const [label,value] of [['Góra · średnica [mm]','8'],['Góra · rozstaw [mm]','400'],['Dół · średnica [mm]','12'],['Dół · rozstaw [mm]','200']]) {
+    assert.equal(await page.getByLabel('Rozpiętość w świetle między podporami l_n [mm]').inputValue(),'','first visit to Y requires its own span data');
+    await page.getByLabel('Rozpiętość w świetle między podporami l_n [mm]').fill('3200');
+    await page.getByLabel('Rozpiętość w świetle między podporami l_n [mm]').dispatchEvent('input');
+    for (const [label,value] of [['Góra warstwa zbrojenia · średnica pręta [mm]','8'],['Góra warstwa zbrojenia · rozstaw prętów [mm]','400'],['Dół warstwa zbrojenia · średnica pręta [mm]','12'],['Dół warstwa zbrojenia · rozstaw prętów [mm]','200']]) {
       await page.getByLabel(label).fill(value);
       await page.getByLabel(label).dispatchEvent('input');
     }
-    await page.getByLabel('Góra · pręty dochodzą do przekroju zakotwienia').check();
-    await page.getByLabel('Dół · pręty dochodzą do przekroju zakotwienia').check();
-    await page.getByLabel('Góra · źródło osi').selectOption('manual');
-    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').fill('42');
-    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
+    await page.getByLabel('Góra warstwa zbrojenia · pręty dochodzą do przekroju zakotwienia').check();
+    await page.getByLabel('Dół warstwa zbrojenia · pręty dochodzą do przekroju zakotwienia').check();
+    await page.locator('#top-axisMode-manual').check();
+    await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').fill('42');
+    await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
     const directionalJson=JSON.parse(await downloaded('save'));
     assert.equal(directionalJson.input.directionData.X.ln,4100,'JSON retains X data');
     assert.equal(directionalJson.input.directionData.Y.ln,3200,'JSON retains Y data');
     await importData(directionalJson.input);
     await directionSelect.selectOption('X');
-    assert.equal(await page.getByLabel('Rozpiętość w świetle l_n [mm]').inputValue(),'4100','switching back restores X instead of reusing Y');
-    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'auto','X keeps its own automatic axis mode');
+    assert.equal(await page.getByLabel('Rozpiętość w świetle między podporami l_n [mm]').inputValue(),'4100','switching back restores X instead of reusing Y');
+    assert.equal(await page.getByLabel('Góra warstwa zbrojenia · sposób wyznaczenia osi').inputValue(),'auto','X keeps its own automatic axis mode');
     await directionSelect.selectOption('Y');
-    assert.equal(await page.getByLabel('Góra · źródło osi').inputValue(),'manual','Y restores its independent manual axis mode');
-    assert.equal(await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').inputValue(),'42','Y restores its actual axis value');
+    assert.equal(await page.getByLabel('Góra warstwa zbrojenia · sposób wyznaczenia osi').inputValue(),'manual','Y restores its independent manual axis mode');
+    assert.equal(await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').inputValue(),'42','Y restores its actual axis value');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#top-field-3').textContent(),/d_g = h − y_g = 240 − 42 = 198 mm/,'restored Y axis drives the recalculated dependent depth');
     await directionSelect.selectOption('X');
@@ -128,8 +131,8 @@ async function run() {
     await page.locator('#details').click();
     const reactivePopup=await reactivePopupEvent;
     await reactivePopup.locator('#r2').waitFor();
-    await page.getByLabel('Grubość h [mm]').fill('250');
-    await page.getByLabel('Grubość h [mm]').dispatchEvent('input');
+    await page.getByLabel('Grubość płyty h [mm]').fill('250');
+    await page.getByLabel('Grubość płyty h [mm]').dispatchEvent('input');
     assert.equal(await page.locator('#results').isHidden(),true,'geometry edits invalidate the submitted result instead of retaining a stale PASS');
     assert.equal(await page.locator('#reverse-load-result').textContent(),'','reverse load is cleared with its SGN basis');
     assert.equal(await page.locator('#stageb-result').textContent(),'','Stage B is cleared with its SGU/SGN basis');
@@ -139,12 +142,12 @@ async function run() {
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.equal(await page.locator('#results').isHidden(),false);
     assert.match(await reactivePopup.locator('main').innerText(),/250.*29.*221/,'open report refreshes from the same recalculated state');
-    await page.getByLabel('Góra · źródło osi').selectOption('manual');
-    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').fill('33');
-    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
+    await page.locator('#top-axisMode-manual').check();
+    await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').fill('33');
+    await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
     await page.locator('#top-field-2').click();
-    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').fill('35');
-    await page.getByLabel('Góra · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
+    await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').fill('35');
+    await page.getByLabel('Góra warstwa zbrojenia · ręczna oś od najbliższego lica [mm]').dispatchEvent('input');
     assert.match(await page.locator('#top-field-2').textContent(),/35 \(dana ręczna\)/,'SVG callout edit is reflected through the canonical manual axis');
     assert.match(await page.locator('#top-field-3').textContent(),/250 − 35 = 215 mm/,'manual axis change updates effective depth in the same preview');
     assert.equal(await page.locator('#results').isHidden(),true,'manual geometry edit invalidates all dependent submitted outputs');
@@ -158,42 +161,62 @@ async function run() {
     assert.equal(await page.locator('#fields details.sub').filter({hasText:'B · pręty górne'}).evaluate(node=>node.open),true,
       'the right SVG anchorage callout opens the B geometry group');
     assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','inactive B edge has no stale extension dimension');
-    assert.equal(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none',
-      'template example rods are not presented as validated anchorage routes');
+    assert.notEqual(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none',
+      'reference reinforcement remains visible as an illustrative element');
+    assert.match(await page.locator('#interactive-diagram').innerText(),/pręty referencyjne są ilustracyjne/);
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1010');
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('width'),'120');
     assert.equal(await page.locator('#reference-section #ring-left').getAttribute('height'),'120');
     assert.equal(await page.locator('#reference-section #slab-section').getAttribute('height'),'96');
     for (const [height,offset,x] of [['160','-25','1010'],['300','0','1020'],['400','25','1030']]) {
-      await page.getByLabel('Grubość h [mm]').fill(height);
-      await page.getByLabel('Grubość h [mm]').dispatchEvent('input');
-      await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill(offset);
-      await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+      await page.getByLabel('Grubość płyty h [mm]').fill(height);
+      await page.getByLabel('Grubość płyty h [mm]').dispatchEvent('input');
+      await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').fill(offset);
+      await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').dispatchEvent('input');
       assert.equal(await page.locator('#reference-section #slab-section').getAttribute('height'),String(Number(height)*.4));
       assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),x);
     }
     assert.match(await page.locator('#interactive-diagram').innerText(),/nie w skali/);
+    const partialGeometry={...structuredClone(fixture),ringHeight:null,wall:null,wallOffset:null,stirrupDiameter:null,lGeom:null};
+    await importData(partialGeometry);
+    for (const selector of ['#ring-left','#wall-geometry'])
+      assert.notEqual(await page.locator('#reference-section '+selector).evaluate(node=>getComputedStyle(node).display),'none',`${selector} remains visible with partial geometry`);
+    for (const [selector,expected] of [['#ring-field-2','h_w = brak danych'],['#wall-field-1','b ściany = brak danych'],
+      ['#stirrups-field-1','Ø strzemion = brak danych'],['#geometric-length','l_geom = 3760 mm']])
+      assert.match(await page.locator(selector).textContent(),new RegExp(expected.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')));
+    assert.notEqual(await page.locator('#reference-section path[stroke="#b9650a"]').evaluate(node=>getComputedStyle(node).display),'none');
+    assert.ok(await page.locator('#drawing svg [data-section-reinforcement="top"]').count()>0,'report drawing retains top reinforcement with missing optional geometry');
+    assert.ok(await page.locator('#drawing svg [data-section-reinforcement="bottom"]').count()>0,'report drawing retains bottom reinforcement with missing optional geometry');
+    assert.match(await page.locator('#drawing svg').evaluate(svg=>svg.textContent),/l_geom = 3760 mm/,'report drawing derives l_geom from l_n without suppressing the section');
+    const partialReportEvent=page.waitForEvent('popup');
+    await page.locator('#details').click();
+    const partialReport=await partialReportEvent;
+    assert.ok(await partialReport.locator('#r5 svg [data-section-reinforcement="top"]').count()>0,'exported report uses the same top-reinforcement drawing');
+    assert.ok(await partialReport.locator('#r5 svg [data-section-reinforcement="bottom"]').count()>0,'exported report uses the same bottom-reinforcement drawing');
+    assert.match(await partialReport.locator('#r5 svg').evaluate(svg=>svg.textContent),/l_geom = 3760 mm/);
+    await partialReport.close();
+    await importData(fixture);
     await importData(fixture);
     const supportedPreview={...structuredClone(fixture),edges:['support'],leffMode:'manual',leff:5000,extensionMode:'manual',extension:700,lGeom:800,
       simple:true,partial:true,wall:250,wallOffset:200,bearing1:240,bearing2:50};
     await importData(supportedPreview);
-    assert.equal(await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').evaluate(el=>el.closest('label').hidden),false,
+      assert.equal(await page.getByLabel('Ręczny zasięg zakotwienia B od lica podpory [mm]').evaluate(el=>el.closest('label').hidden),false,
       'manual adopted extension remains an editable value');
     assert.match(await page.locator('#extension-field-1').textContent(),/0,2 × 5000 = 1000 mm/);
     assert.match(await page.locator('#upper-extension-dimension').textContent(),/lₛ,przyjęte = 700 mm/);
-    await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').fill('');
-    await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').dispatchEvent('input');
+    await page.getByLabel('Ręczny zasięg zakotwienia B od lica podpory [mm]').fill('');
+    await page.getByLabel('Ręczny zasięg zakotwienia B od lica podpory [mm]').dispatchEvent('input');
     assert.equal(await page.locator('#upper-extension-dimension').evaluate(node=>getComputedStyle(node).display),'none','empty adopted extension clears the dimension instead of retaining 700 mm');
     assert.equal(await page.locator('#diagram-svg').isDisabled(),false,'valid incomplete data may export a current SVG with its review status');
     const derivedSupport={...structuredClone(fixture),edges:['support'],simple:true,leffMode:'auto',ln:4000,bearing1:250,bearing2:250,
       bearing2Mode:'auto-overlap',secondSupportConfirmed:true,otherSupport:40,h:160,dTop:null,dMin:null,zBottom:null,ringWidth:250,wall:250,wallOffset:200};
     await importData(derivedSupport);
-    assert.equal(await page.getByLabel('Źródło t₂').inputValue(),'auto-overlap');
-    const manualT2State=await page.getByLabel('t₂ ręczne [mm] (używane tylko w trybie ręcznym)').evaluate(el=>({hidden:el.hidden,parentHidden:el.closest('label')?.hidden,display:getComputedStyle(el.closest('label')).display}));
+    assert.equal(await page.getByLabel('Sposób wyznaczenia szerokości drugiego oparcia t₂').inputValue(),'auto-overlap');
+    const manualT2State=await page.getByLabel('Szerokość drugiego oparcia t₂ (ściana/wieniec) [mm]').evaluate(el=>({hidden:el.hidden,parentHidden:el.closest('label')?.hidden,display:getComputedStyle(el.closest('label')).display}));
     assert.equal(manualT2State.parentHidden,true,'auto mode does not request redundant manual t2 input: '+JSON.stringify(manualT2State));
-    assert.equal(await page.getByLabel('B · ręczny przyjęty zasięg od lica podpory [mm]').evaluate(el=>el.closest('label').hidden),true,
+    assert.equal(await page.getByLabel('Ręczny zasięg zakotwienia B od lica podpory [mm]').evaluate(el=>el.closest('label').hidden),true,
       'proposal mode does not invite a second manual extension entry');
-    assert.equal(await page.getByLabel('Legacy: drugie oparcie dla pozostałych obliczeń [mm]').inputValue(),'40');
+    assert.equal(await page.getByLabel('Legacy: szerokość drugiego oparcia dla pozostałych obliczeń [mm]').inputValue(),'250','legacy field mirrors the visible t2 value');
     const legacyRoundTrip=JSON.parse((await downloaded('save')).toString());
     assert.equal(legacyRoundTrip.input.otherSupport,40,'unused legacy geometry is preserved through JSON export');
     assert.match(await page.locator('#span-formula').textContent(),/t₂ = b_overlap.*50 mm/);
@@ -214,37 +237,40 @@ async function run() {
     await page.getByRole('button',{name:'Potwierdź propozycję zasięgu B'}).click();
     assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 830 mm · potwierdzona/);
     assert.match(await page.locator('#span-effective-field-1').textContent(),/l_eff,auto wg §5\.3\.2\.2 = 4105 mm/);
-    const manualLeffInput=page.getByLabel('Rozpiętość efektywna ręczna l_eff [mm]');
-    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true,'auto l_eff does not show a blank manual field');
-    await page.getByLabel('Źródło l_eff').selectOption('manual');
+    const manualLeffInput=page.getByLabel('Ręczna rozpiętość efektywna między podporami l_eff [mm]');
+    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),false,'auto l_eff is displayed in the main field');
+    assert.notEqual(await manualLeffInput.inputValue(),'4000','auto l_eff replaces the imported manual value in the main field');
+    await page.locator('#leffMode-manual').check();
     assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),false,'manual l_eff is explicit and editable in manual mode');
     await manualLeffInput.fill('4104'); await manualLeffInput.dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#span-effective-field-2').textContent(),/l_eff ręczne, przyjęte = 4104 mm/);
     await page.getByRole('button',{name:'Przywróć l_eff automatyczne'}).click();
-    assert.equal(await page.getByLabel('Źródło l_eff').inputValue(),'auto','reset explicitly restores the auto source');
-    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),true);
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    assert.equal(await page.getByLabel('Sposób wyznaczenia rozpiętości efektywnej l_eff').inputValue(),'auto','reset explicitly restores the auto source');
+    assert.equal(await manualLeffInput.evaluate(el=>el.closest('label').hidden),false);
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').fill('0');
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').dispatchEvent('input');
     assert.match(await page.locator('#extension-field-2').textContent(),/Propozycja = 840 mm · do potwierdzenia/,'changed span invalidates stale proposal confirmation');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#span-formula').textContent(),/250 mm/,'derived formula updates when a geometry source changes');
     await importData(fixture);
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('0');
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').fill('0');
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1020');
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('25');
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').fill('25');
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.equal(await page.locator('#reference-section #wall-geometry').getAttribute('x'),'1030');
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').fill('-25');
-    await page.getByLabel('wallOffset · + na zewnątrz, − do wnętrza [mm]').dispatchEvent('input');
-    await page.getByLabel('Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]').fill('3760');
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').fill('-25');
+    await page.getByLabel('Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]').dispatchEvent('input');
+    const geometricLength=page.getByLabel('Odległość geometryczna l_geom = l_n (wyznaczana automatycznie) [mm]');
+    assert.equal(await geometricLength.inputValue(),'3760');
+    assert.equal(await geometricLength.isEditable(),false,'l_geom is derived from l_n and is not manually editable');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/l_geom = 3760 mm/);
     await page.locator('#free-upper-extension-dimension').click();
-    assert.equal(await page.getByLabel('A · l_d dla jawnego założenia 0,2·l_d [mm]').inputValue(),'4000');
+    assert.equal(await page.getByLabel('Długość obliczeniowa przy krawędzi swobodnej l_d [mm]').inputValue(),'4000');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/lₛ,free,przyj = 800 mm/);
     assert.match(await page.locator('text[x="44"][y="1203"]').textContent(),/0,2 × 4000 = 800 mm/,'SVG footnote renders core-provided free-edge assumption');
@@ -302,8 +328,8 @@ async function run() {
     await fs.writeFile(path.join(out,'interactive-export.png'),diagramPng);
     await page.locator('#stirrups-field-1').click();
     assert.match(await page.locator('#message').innerText(),/Otworzono podpisane pole/);
-    await page.getByLabel('Średnica strzemion [mm]').fill('10');
-    await page.getByLabel('Średnica strzemion [mm]').dispatchEvent('input');
+    await page.getByLabel('Średnica strzemion stirrupDiameter [mm]').fill('10');
+    await page.getByLabel('Średnica strzemion stirrupDiameter [mm]').dispatchEvent('input');
     await page.getByRole('button',{name:'Oblicz',exact:true}).click();
     assert.match(await page.locator('#interactive-diagram').innerText(),/Ø strzemion = 10 mm/);
     await page.setViewportSize({width:390,height:844});
@@ -393,7 +419,7 @@ async function run() {
     await importData(json.input);
     await page.setViewportSize({width:390,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
-    await page.getByLabel('Grubość h [mm]').fill('30');
+    await page.getByLabel('Grubość płyty h [mm]').fill('30');
     assert.equal(await page.locator('#results').isVisible(),false);
     assert.equal(await page.locator('#diagram-svg').isDisabled(),true,'invalid input blocks diagram export');
     assert.match(await popup.locator('body').innerText(),/Oblicz ponownie/);

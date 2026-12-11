@@ -1,5 +1,10 @@
-EC2 Concrete Calculator v0.3.0-beta
+EC2 Concrete Calculator v0.3.1-beta
 ====================================
+
+Calculation baseline: accepted revision 649d8d687f8c0a485bf5a3522f93b15fe13f63fd.
+Candidate source: 112800e023e95e8cd15b7c45666536bb20169189 (SVG repair, visible auto-calculated values, and numbered geometry inputs).
+These UI changes do not alter calculation formulas or numeric inputs.
+Online practical-check preview: https://nksnssns-sudo.github.io/EC2-Concrete-Calculator/v0.3.1-beta/
 
 This is an offline evaluation build. It is not a certified tool or a complete
 structural design, and it must not be used as the sole basis for construction.

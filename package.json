@@ -1,6 +1,6 @@
 {
   "name": "ec2-concrete-calculator",
-  "version": "0.3.0-beta",
+  "version": "0.3.1-beta",
   "private": true,
   "description": "Offline beta calculator for EC2 slab edges, anchorage, and preliminary deflection",
   "scripts": {

@@ -28,9 +28,13 @@ Pierwsze polecenie wymaga Node.js i porównuje scenariusze z [TEST_CASES.json](T
 - Implementacja obejmuje prostą trasę i pojedynczy łuk 90°, na podstawie podanych odcinków osi i parametrów gięcia. Zgodność całej obwiedni, przejść między strzemionami, warunków przyczepności i redukcji α wymaga weryfikacji detalu projektowego. Rysunki są schematami i pokazują oddzielnie zdefiniowaną trasę osi. Założenie wspólnego naprężenia w różnych rodzinach wymaga uzasadnienia zgodności odkształceń.
 - Statusy odnoszą się do lokalnych warunków. Pełny projekt wymaga osobnych sprawdzeń przekrojów, SGU, ścinania, skręcania, zbrojenia podłużnego i poprzecznego przy krawędzi, obrywania, redystrybucji oraz klasy ekspozycji i otuliny. Brak danych lub warunkowe modele są widoczne w raporcie. Lista przed wydaniem znajduje się w [REVIEW.md](REVIEW.md).
 
-## Wersja testowa 0.3.0-beta
+## Kandydat testowy 0.3.1-beta
 
-Samodzielny pakiet do pracy offline: [`release/ec2-concrete-calculator-v0.3.0-beta.zip`](release/ec2-concrete-calculator-v0.3.0-beta.zip). Rozpakuj archiwum i otwórz `index.html`; w archiwum znajduje się `START_HERE.txt` z instrukcją i zakresem wersji testowej. Aplikacja nie używa CDN, backendu ani zewnętrznych usług. ZIP można odtworzyć poleceniem `npm run package:beta` (wymaga systemowego `zip`).
+- **Wersja online do praktycznej weryfikacji:** [Otwórz EC2 Concrete Calculator v0.3.1-beta](https://nksnssns-sudo.github.io/EC2-Concrete-Calculator/v0.3.1-beta/).
+- **Samodzielny pakiet offline:** [`release/ec2-concrete-calculator-v0.3.1-beta.zip`](release/ec2-concrete-calculator-v0.3.1-beta.zip). Rozpakuj archiwum i otwórz `index.html`; w archiwum znajduje się `START_HERE.txt` z instrukcją i zakresem wersji testowej.
+- Poprzedni [`v0.3.0-beta ZIP`](release/ec2-concrete-calculator-v0.3.0-beta.zip) pozostaje zachowany.
+
+Wersja 0.3.1-beta bazuje na przyjętej rewizji `649d8d687f8c0a485bf5a3522f93b15fe13f63fd`. Zmieniono wyłącznie numer wersji oraz materiały i skrypty pakowania/publikacji kandydata; wzory obliczeniowe i zachowanie programu pozostały bez zmian. Aplikacja nie używa CDN, backendu ani usług zewnętrznych. ZIP można odtworzyć poleceniem `npm run package:beta` (wymaga systemowego `zip`).
 
 To wydanie służy wyłącznie ocenie i testom. Nie jest zatwierdzonym narzędziem projektowym ani kompletnym sprawdzeniem konstrukcji. Moduł SGU podaje tylko wstępne, niepęknięte ugięcie sprężyste; pełzanie jest uwzględniane przez jawne φ. Zarysowany przekrój, skurcz, historia obciążeń, przyrost po zabudowie, smukłość, pełna analiza płyt dwukierunkowych i lokalne podpory pozostają **DO SPRAWDZENIA**. Program nie weryfikuje automatycznie krajowego załącznika, pełnej statyki, ścinania, skręcania, stateczności, odporności pożarowej ani kompletnego detalu. Każde założenie i status **DO SPRAWDZENIA** wymagają oceny projektanta.
 

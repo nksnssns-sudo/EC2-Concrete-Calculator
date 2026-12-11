@@ -8,6 +8,9 @@
   const select = (key,label,options) => [key,label,'select',options];
   const nums = fields => fields.map(([key,label]) => numberField(key,label));
   const controls = [];
+  const autoDisplays = new Map();
+  const manualToggles = new Map();
+  let lGeomManualToggle = null;
   let result = null, reportWindow = null, previousDirection = defaults.direction;
   let extensionConfirmationFor = null;
   let directionData = { X: null, Y: null };
@@ -36,17 +39,68 @@
     const automatic = controls.find(item => item.key === 'bearing2Mode')?.control.value === 'auto-overlap';
     const manual = controls.find(item => item.key === 'bearing2');
     if (manual) manual.control.closest('label').hidden = automatic;
+    if (autoDisplays.has('bearing2')) autoDisplays.get('bearing2').row.hidden = !automatic;
     const confirmation = controls.find(item => item.key === 'secondSupportConfirmed');
     if (confirmation) confirmation.control.closest('label').hidden = !automatic;
   }
   function syncLegacyOtherSupport() {
     const legacy = controls.find(item => item.key === 'otherSupport');
-    if (legacy) legacy.control.closest('label').hidden = legacy.control.value.trim() === '';
+    const bearing = controls.find(item => item.key === 'bearing2');
+    if (legacy) {
+      if (bearing?.control.value.trim()) legacy.control.value = bearing.control.value;
+      legacy.control.closest('label').hidden = false;
+    }
   }
-  function syncLeffMode() {
+  function syncGeometricLength() {
+    const span = controls.find(item => item.key === 'ln')?.control;
+    const geometric = controls.find(item => item.key === 'lGeom')?.control;
+    if (span && geometric && !lGeomManualToggle?.checked) {
+      geometric.value = span.value;
+      geometric.placeholder = span.value.trim() ? '' : 'Brak danych — uzupełnij pole 12';
+    }
+  }
+  function addManualToggle(modeKey, manualValue, automaticValue, label) {
+    const source = controls.find(item => item.key === modeKey);
+    if (!source) return;
+    const row = document.createElement('label');
+    row.className = 'manual-override';
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.id = modeKey.replace(/[^a-zA-Z0-9]+/g,'-')+'-manual';
+    toggle.checked = source.control.value === manualValue;
+    row.append(toggle, document.createTextNode(label));
+    source.control.closest('label').hidden = true;
+    source.control.closest('label').after(row);
+    manualToggles.set(modeKey,{toggle,source,manualValue,automaticValue});
+    toggle.addEventListener('change',()=>{
+      source.control.value = toggle.checked ? manualValue : automaticValue;
+      source.control.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  }
+  function syncManualToggles() {
+    for (const {toggle,source,manualValue} of manualToggles.values()) toggle.checked = source.control.value === manualValue;
+    const geometric = controls.find(item => item.key === 'lGeom')?.control;
+    if (geometric) {
+      geometric.readOnly = !lGeomManualToggle?.checked;
+      geometric.classList.toggle('auto-calculated',!lGeomManualToggle?.checked);
+    }
+  }
+  function syncLeffMode(calculated=null) {
     const automatic = controls.find(item => item.key === 'leffMode')?.control.value === 'auto';
     const manual = controls.find(item => item.key === 'leff');
-    if (manual) manual.control.closest('label').hidden = automatic;
+    const override = manualToggles.get('leffMode')?.toggle.checked === true;
+    if (manual) {
+      manual.control.closest('label').hidden = false;
+      manual.control.readOnly = automatic && !override;
+      manual.control.classList.toggle('auto-calculated',automatic && !override);
+      if (automatic && !override) {
+        const fallback=uiAutomaticLeff();
+        const computed = calculated?.supportGeometry?.automaticSpan ?? calculated?.autoSpan ?? fallback;
+        manual.control.value = Number.isFinite(computed) ? computed : '';
+        manual.control.placeholder = Number.isFinite(computed) ? '' : 'Brak danych — uzupełnij pola: '+missingGeometryFields(['h','bearing1','bearing2','ln']).join(', ');
+      }
+    }
+    if (autoDisplays.has('leff')) autoDisplays.get('leff').row.hidden = !automatic;
     const field = $('span-effective-field-2');
     if (field) field.style.display = automatic ? 'none' : '';
   }
@@ -56,33 +110,46 @@
       const axis=controls.find(item=>item.key===key+'.axis');
       if(axis) {
         axis.control.closest('label').hidden=mode!=='manual';
+        if (autoDisplays.has(key+'.axis')) autoDisplays.get(key+'.axis').row.hidden = mode!=='auto';
         if(mode==='auto') axis.control.value='';
       }
     }
   }
-  function fields(items) {
+  function fields(items,numbered=false) {
     const grid = document.createElement('div');
     grid.className = 'grid';
+    let fieldNumber=0;
     for (const [key,label,type,opts] of items) {
       const row = document.createElement('label');
       const control = document.createElement(type === 'select' ? 'select' : 'input');
       if (type === 'select') for (const [value,name] of opts) control.add(new Option(name,value));
       else control.type = type === 'list' ? 'text' : type;
       if (type === 'number') control.step = 'any';
-      if (key === 'b') { control.readOnly = true; control.setAttribute('aria-readonly','true'); }
-      row.className = type === 'checkbox' ? 'check' : '';
-      row.append(...(type === 'checkbox' ? [control,label] : [label,control]));
+      if (key === 'b' || key === 'otherSupport' || key === 'lGeom') {
+        control.readOnly = true;
+        control.setAttribute('aria-readonly','true');
+        control.classList.add('auto-calculated');
+      }
+      row.className = [type === 'checkbox' ? 'check' : '',numbered?'numbered-field':''].filter(Boolean).join(' ');
+      let caption=label;
+      if(numbered) {
+        caption=document.createElement('span'); caption.className='field-caption';
+        const number=document.createElement('span'); number.className='field-number'; number.setAttribute('aria-hidden','true');
+        number.textContent=String(++fieldNumber);
+        caption.append(number,document.createTextNode(label));
+      }
+      row.append(...(type === 'checkbox' ? [control,caption] : [caption,control]));
       grid.append(row);
       controls.push({key,type,control});
     }
     return grid;
   }
-  function group(title,items,open = false,parent = $('fields')) {
+  function group(title,items,open = false,parent = $('fields'),numbered=false) {
     const detail = document.createElement('details');
     detail.open = open;
     const caption = document.createElement('summary');
     caption.textContent = title;
-    detail.append(caption,fields(items));
+    detail.append(caption,fields(items,numbered));
     parent.append(detail);
     return detail;
   }
@@ -134,21 +201,56 @@
   planHint.textContent='lₓ i lᵧ: wymiary planu między liniami podpór (dla układu narożnego — między skrajnymi punktami podpór) w osiach X/Y. Są niezależne od l_n i l_eff EC2.';
   planGroup.append(planHint);
   const geometryInputs=group('Geometria i zbrojenie istniejące',[
-    ...nums([['h','Grubość h [mm]'],['b','Szerokość obliczeniowa b [mm]'],['cover','Otulina nominalna c_nom [mm]'],
-      ['ringWidth','Szerokość wieńca [mm]'],['ringHeight','Wysokość wieńca [mm]'],['wall','Szerokość ściany [mm]'],['wallOffset','wallOffset · + na zewnątrz, − do wnętrza [mm]'],['stirrupDiameter','Średnica strzemion [mm]'],
-      ['bearing1','Rzeczywista szerokość pierwszego oparcia t₁ [mm]'],['bearing2','t₂ ręczne [mm] (używane tylko w trybie ręcznym)'],['otherSupport','Legacy: drugie oparcie dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle l_n [mm]'],['lGeom','Odległość l_geom: wewnętrzne lico wieńca–lico prawej ściany [mm]'],['leff','Rozpiętość efektywna ręczna l_eff [mm]'],['extension','B · ręczny przyjęty zasięg od lica podpory [mm]'],['freeLd','A · l_d dla jawnego założenia 0,2·l_d [mm]'],['freeExtension','A · korekta przyjętego l_s,free [mm]']]),
-    select('bearing2Mode','Źródło t₂',[['manual','Ręcznie'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
+    ...nums([['h','Grubość płyty h [mm]'],['b','Szerokość obliczeniowa płyty b [mm]'],['cover','Otulina nominalna płyty c_nom [mm]'],
+      ['ringWidth','Szerokość wieńca ringWidth [mm]'],['ringHeight','Wysokość wieńca ringHeight [mm]'],['wall','Szerokość ściany wall [mm]'],['wallOffset','Przesunięcie ściany względem wieńca wallOffset (+ na zewnątrz, − do wnętrza) [mm]'],['stirrupDiameter','Średnica strzemion stirrupDiameter [mm]'],
+      ['bearing1','Szerokość pierwszego oparcia t₁ (ściana/wieniec) [mm]'],['bearing2','Szerokość drugiego oparcia t₂ (ściana/wieniec) [mm]'],['otherSupport','Legacy: szerokość drugiego oparcia dla pozostałych obliczeń [mm]'],['ln','Rozpiętość w świetle między podporami l_n [mm]'],['lGeom','Odległość geometryczna l_geom = l_n (wyznaczana automatycznie) [mm]'],['leff','Ręczna rozpiętość efektywna między podporami l_eff [mm]'],['extension','Ręczny zasięg zakotwienia B od lica podpory [mm]'],['freeLd','Długość obliczeniowa przy krawędzi swobodnej l_d [mm]'],['freeExtension','Korekta długości zakotwienia przy krawędzi swobodnej l_s,free [mm]']]),
+    select('bearing2Mode','Sposób wyznaczenia szerokości drugiego oparcia t₂',[['manual','Wartość ręczna'],['auto-overlap','Automatycznie z nakładania ściany i wieńca']]),
     check('secondSupportConfirmed','Potwierdzam, że nakładanie ściany i wieńca jest rzeczywistym drugim oparciem B w tym kierunku'),
-    select('leffMode','Źródło l_eff',[['auto','Automatycznie wg EC2'],['manual','Ręcznie']]),
-    select('extensionMode','Źródło przyjętego zasięgu B',[['proposal','Propozycja z l_s,req (wymaga potwierdzenia)'],['manual','Ręczny wymiar przyjęty']]),
+    select('leffMode','Sposób wyznaczenia rozpiętości efektywnej l_eff',[['auto','Automatycznie wg EC2'],['manual','Wartość ręczna']]),
+    select('extensionMode','Sposób wyznaczenia przyjętego zasięgu zakotwienia B',[['proposal','Propozycja z l_s,req (wymaga potwierdzenia)'],['manual','Wartość ręczna']]),
     ...['top','bottom'].flatMap(key => {
       const side = key === 'top' ? 'Góra' : 'Dół';
-      return [select(key+'.axisMode',side+' · źródło osi',[['auto','Automatycznie z otuliny i średnicy'],['manual','Ręczna rzeczywista oś']]),
-        ...nums([[key+'.phi',side+' · średnica [mm]'],[key+'.spacing',side+' · rozstaw [mm]'],[key+'.axis',side+' · ręczna oś od najbliższego lica [mm]']]),
-        check(key+'.present',side+' · pręty dochodzą do przekroju zakotwienia')];
+      return [select(key+'.axisMode',side+' warstwa zbrojenia · sposób wyznaczenia osi',[['auto','Automatycznie z otuliny i średnicy'],['manual','Ręczna rzeczywista oś']]),
+        ...nums([[key+'.phi',side+' warstwa zbrojenia · średnica pręta [mm]'],[key+'.spacing',side+' warstwa zbrojenia · rozstaw prętów [mm]'],[key+'.axis',side+' warstwa zbrojenia · ręczna oś od najbliższego lica [mm]']]),
+        check(key+'.present',side+' warstwa zbrojenia · pręty dochodzą do przekroju zakotwienia')];
     }),
-    string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice [mm], rozdziel spacjami','list']
-  ],true);
+    string('transverse','Opis zbrojenia poprzecznego i strzemion'),['diameters','Dostępne średnice strzemion [mm], rozdziel spacjami','list']
+  ],true,$('fields'),true);
+  function addAutoDisplay(key,label) {
+    const source=controls.find(item=>item.key===key);
+    const row=document.createElement('label');
+    row.className='auto-result-row';
+    row.hidden=true;
+    const caption=document.createElement('span'); caption.textContent=label;
+    const value=document.createElement('output'); value.className='auto-calculated'; value.textContent='brak danych';
+    row.append(caption,value);
+    source.control.closest('label').after(row);
+    autoDisplays.set(key,{row,value});
+  }
+  addAutoDisplay('bearing2','Szerokość drugiego oparcia t₂ wyznaczona automatycznie [mm]');
+  addAutoDisplay('leff','Rozpiętość efektywna między podporami l_eff wyznaczona automatycznie [mm]');
+  addAutoDisplay('extension','Zasięg zakotwienia B wyznaczony automatycznie (0,2·l_eff) [mm]');
+  addAutoDisplay('top.axis','Górna warstwa zbrojenia · automatyczna oś od najbliższego lica [mm]');
+  addAutoDisplay('bottom.axis','Dolna warstwa zbrojenia · automatyczna oś od najbliższego lica [mm]');
+  addManualToggle('bearing2Mode','manual','auto-overlap','Wprowadź szerokość drugiego oparcia t₂ ręcznie');
+  addManualToggle('leffMode','manual','auto','Wprowadź rozpiętość efektywną l_eff ręcznie');
+  addManualToggle('extensionMode','manual','proposal','Wprowadź zasięg zakotwienia B ręcznie');
+  addManualToggle('top.axisMode','manual','auto','Wprowadź oś górnej warstwy zbrojenia ręcznie');
+  addManualToggle('bottom.axisMode','manual','auto','Wprowadź oś dolnej warstwy zbrojenia ręcznie');
+  {
+    const geometric = controls.find(item => item.key === 'lGeom');
+    if (geometric) {
+      const row=document.createElement('label'); row.className='manual-override';
+      const toggle=document.createElement('input'); toggle.type='checkbox'; toggle.id='lGeom-manual';
+      row.append(toggle,document.createTextNode('Wprowadź l_geom ręcznie'));
+      geometric.control.closest('label').after(row); lGeomManualToggle=toggle;
+      toggle.addEventListener('change',()=>{ geometric.control.readOnly=!toggle.checked; geometric.control.classList.toggle('auto-calculated',!toggle.checked); syncInteractive(); });
+    }
+  }
+  const autoFieldLegend=document.createElement('p');
+  autoFieldLegend.className='auto-field-legend';
+  autoFieldLegend.textContent='Zielone pola pokazują wartości wyznaczane automatycznie lub stałe programu; brak danych wymaga uzupełnienia wejść.';
+  geometryInputs.append(autoFieldLegend);
   const resetLeff=document.createElement('button');
   resetLeff.type='button'; resetLeff.textContent='Przywróć l_eff automatyczne'; resetLeff.className='secondary';
   resetLeff.setAttribute('aria-label','Przywróć l_eff automatyczne');
@@ -236,8 +338,9 @@
       const imported = get(input,key);
       let value = key.startsWith('edges.') ? input.edges.includes(key.slice(6)) : imported === undefined ? get(defaults,key) : imported;
       if (key === 'reverseLoad.mode' && input.reverseLoad === undefined) value = 'known';
+      if (key === 'freeExtension' && (value === null || value === undefined || value === '')) value = 0;
       if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
-      if(key==='leffMode'&&imported===undefined&&input.leff!==null&&input.leff!==undefined) value='manual';
+      if (key === 'otherSupport') control.dataset.legacyValue = value ?? '';
       if(key==='extensionMode'&&imported===undefined&&input.extension!==null&&input.extension!==undefined) value='manual';
       if(['top.axisMode','bottom.axisMode'].includes(key)&&imported===undefined) {
         const side=key.split('.')[0]; value=input[side]?.axis!==null&&input[side]?.axis!==undefined?'manual':'auto';
@@ -257,6 +360,8 @@
     for(let i=0;i<3;i++){set('sgu-q'+(i+1),s.actions?.[i]?.qk);set('sgu-psi'+(i+1),s.actions?.[i]?.psi2);}
     syncBearing2Mode();
     syncLegacyOtherSupport();
+    syncGeometricLength();
+    syncManualToggles();
     syncLeffMode();
     syncExtensionMode();
     syncAxisModes();
@@ -278,7 +383,8 @@
     const data = structuredClone(defaults);
     data.edges = [];
     for (const {key,type,control} of controls) {
-      const raw = control.value.trim();
+      const raw = key === 'otherSupport' && control.dataset.legacyValue !== undefined
+        ? control.dataset.legacyValue.trim() : control.value.trim();
       if (key.startsWith('edges.')) {
         if (control.checked) data.edges.push(key.slice(6));
         continue;
@@ -298,10 +404,56 @@
   }
 
   function valueText(value) { return value === null || value === undefined || value === '' ? 'brak danych' : String(value).replace('.', ','); }
+  function uiAutomaticLeff() {
+    const number = key => Number(controls.find(item=>item.key===key)?.control.value);
+    const ln=number('ln'), h=number('h'), t1=number('bearing1'), t2=number('bearing2');
+    return Number.isFinite(ln)&&Number.isFinite(h)&&Number.isFinite(t1)&&Number.isFinite(t2)
+      ? ln+Math.min(h/2,t1/2)+Math.min(h/2,t2/2) : null;
+  }
+  const geometryFieldNumbers={h:1,b:2,cover:3,ringWidth:4,ringHeight:5,wall:6,wallOffset:7,stirrupDiameter:8,bearing1:9,bearing2:10,otherSupport:11,ln:12,lGeom:13,leff:14,extension:15,freeLd:16,freeExtension:17};
+  function missingGeometryFields(keys) {
+    return keys.filter(key=>{
+      const control=controls.find(item=>item.key===key)?.control;
+      return !control || !control.value.trim();
+    }).map(key=>geometryFieldNumbers[key]).filter(Boolean);
+  }
+  function calculationMessage(input, errors=[]) {
+    const missing=new Set();
+    const add=keys=>keys.forEach(key=>missing.add(geometryFieldNumbers[key]));
+    const keyErrors=['h','cover','ringWidth','ringHeight','wall','wallOffset','stirrupDiameter','bearing1','bearing2','otherSupport','ln','lGeom','leff','extension','freeLd','freeExtension'];
+    for(const key of keyErrors) if(errors.some(error=>error.startsWith(key+' ')||error.includes('('+key+')'))) add([key]);
+    if(input.leffMode==='auto'&&uiAutomaticLeff()===null) {
+      add(['h','bearing1','ln']);
+      if(input.bearing2Mode!=='auto-overlap'||!input.wall||!input.ringWidth||input.wallOffset===null||input.wallOffset===undefined) add(['bearing2']);
+    }
+    if(input.edges?.includes('support')&&input.extensionMode==='proposal'&&uiAutomaticLeff()===null) add(['leff']);
+    if(input.edges?.includes('free')&&input.freeLd===null) add(['freeLd']);
+    const fieldText=[...missing].sort((a,b)=>a-b).map(number=>'pole '+number).join(', ');
+    if(!fieldText) return errors.length?'Nie można wykonać obliczeń:\n'+errors.join('\n'):'Obliczenia zaktualizowane.';
+    return 'Brakuje danych do obliczeń. Uzupełnij: '+fieldText+'.\n'+(errors.length?errors.join('\n'):'');
+  }
+  function syncAutoDisplays(calculated) {
+    const values={
+      bearing2:calculated?.supportGeometry?.overlap,
+      leff:calculated?.supportGeometry?.automaticSpan ?? uiAutomaticLeff(),
+      extension:calculated?.supportExtension?.proposal,
+      'top.axis':calculated?.axes?.top,
+      'bottom.axis':calculated?.axes?.bottom
+    };
+    for(const [key,{value}] of autoDisplays) {
+      const item=values[key];
+      const missing=key==='leff' ? missingGeometryFields(['h','bearing1','bearing2','ln']) : key==='extension' ? missingGeometryFields(['leff']) : [];
+      if(item&&typeof item==='object'&&'formula' in item&&!missing.length) value.textContent=item.formula+'; '+item.substitution+' = '+valueText(item.value)+' mm';
+      else if(key==='extension') value.textContent=missing.length?'Brak danych — uzupełnij pola: '+missing.join(', '):'lₛ,req = 0,2 × l_eff = '+valueText(item)+' mm';
+      else if(key==='leff'&&missing.length) value.textContent='Brak danych — uzupełnij pola: '+missing.join(', ');
+      else value.textContent=valueText(item)+' mm';
+    }
+  }
   function syncExtensionMode(calculated=null) {
     const mode=controls.find(item=>item.key==='extensionMode')?.control.value;
     const manual=controls.find(item=>item.key==='extension');
     if(manual) manual.control.closest('label').hidden=mode!=='manual';
+    if(autoDisplays.has('extension')) autoDisplays.get('extension').row.hidden=mode!=='proposal';
     const proposal=calculated?.supportExtension?.proposal;
     confirmExtensionProposal.disabled=mode!=='proposal'||!Number.isFinite(proposal);
     useExtensionProposal.hidden=mode==='proposal';
@@ -349,8 +501,9 @@
     const svg = host.querySelector('svg');
     const putText = (id, value) => { const node = svg.querySelector('#'+id+' text'); if (node) node.textContent = value; };
     const resultNumber = value => Number.isFinite(value) ? new Intl.NumberFormat('pl-PL',{maximumFractionDigits:3,useGrouping:false}).format(value) : 'brak danych';
-    putText('ring-field-1', 'b_w = '+valueText(input.ringWidth)+' mm');
-    putText('ring-field-2', 'h_w = '+valueText(input.ringHeight)+' mm');
+    const mmText=value=>Number.isFinite(value)?valueText(value)+' mm':'brak danych';
+    putText('ring-field-1', 'b_w = '+mmText(input.ringWidth));
+    putText('ring-field-2', 'h_w = '+mmText(input.ringHeight));
     putText('top-field-1', 'Ø'+valueText(input.top.phi)+' / '+valueText(input.top.spacing)+' mm');
     putText('top-field-2', calculated?.axes?.top ? calculated.axes.top.formula+' = '+calculated.axes.top.substitution+' mm' : 'y_g = brak danych');
     putText('top-field-3', calculated?.barGeometry?.top ? calculated.barGeometry.top.d.formula+' = '+calculated.barGeometry.top.d.substitution+' mm' : 'd_g = brak danych');
@@ -367,8 +520,8 @@
     }
     putText('slab-field-1', 'h = '+valueText(input.h)+' mm');
     putText('slab-field-2', 'c_nom = '+valueText(input.cover)+' mm');
-    putText('stirrups-field-1', 'Ø strzemion = '+valueText(input.stirrupDiameter)+' mm');
-    putText('wall-field-1', 'b ściany = '+valueText(input.wall)+' mm');
+    putText('stirrups-field-1', 'Ø strzemion = '+mmText(input.stirrupDiameter));
+    putText('wall-field-1', 'b ściany = '+mmText(input.wall));
     putText('wall-field-2', 'przesunięcie = '+valueText(input.wallOffset)+' mm');
     putText('span-input-field-1', 'l_n = '+valueText(input.ln)+' mm');
     putText('span-input-field-2', 't₁='+valueText(input.bearing1)+'; t₂='+valueText(calculated?.input?.bearing2)+' mm');
@@ -381,20 +534,17 @@
     const spanEffective=svg.querySelector('#span-effective');
     if(spanEffective) spanEffective.dataset.fields=input.leffMode==='manual'?'leff':'';
     putText('extension-field-2', 'lₛ przyjęte = '+valueText(input.extension)+' mm');
-    putText('geometric-length', 'l_geom = '+valueText(input.lGeom)+' mm');
+    putText('geometric-length', 'l_geom = '+mmText(input.lGeom));
     const freeAdopted=calculated?.freeEdgeExtension?.adopted;
     const freeDim=svg.querySelector('#free-upper-extension-dimension');
     if(freeDim) { freeDim.dataset.fields='freeLd freeExtension'; freeDim.querySelector('rect')?.setAttribute('class','field-default'); const label=freeDim.querySelector('text'); if(label){label.textContent='lₛ,free,przyj = '+valueText(freeAdopted?.value)+' mm †';label.setAttribute('class','default-value');} }
     const ref=svg.querySelector('#reference-section');
     if(ref) {
-      for(const path of ref.querySelectorAll('path')) {
-        const stroke=path.getAttribute('stroke'), strokeWidth=path.getAttribute('stroke-width');
-        if(stroke==='#b9650a'||(stroke==='#1659ae'&&(strokeWidth==='4'||strokeWidth==='3'))) path.style.display='none';
-      }
       const caption=svg.querySelector('text[x="600"][y="65"]');
-      if(caption) caption.textContent=calculated?'Schemat geometryczny, nie w skali; trasy wyłącznie z pathModel w raporcie poniżej.':'Schemat geometryczny, nie w skali; niepełna geometria pozostaje niewykazana.';
+      if(caption) caption.textContent='Szkic nie w skali; pręty referencyjne są ilustracyjne, a brak wymiaru nie ukrywa pozostałych elementów.';
       const pxPerMm=0.4, ringWidthPx=Number.isFinite(input.ringWidth)&&input.ringWidth>0?input.ringWidth*pxPerMm:null;
       const ringHeightPx=Number.isFinite(input.ringHeight)&&input.ringHeight>0?input.ringHeight*pxPerMm:null;
+      const visibleRingWidthPx=ringWidthPx??100, visibleRingHeightPx=ringHeightPx??96;
       const slab=ref.querySelector('#slab-section')||[...ref.querySelectorAll('rect')].find(node=>node.getAttribute('width')==='1040'&&node.getAttribute('height')==='96');
       const rings=[
         ref.querySelector('#ring-left')||ref.querySelector('rect[x="80"][y="270"][width="100"]'),
@@ -407,16 +557,21 @@
       if(slab) slab.id='slab-section';
       rings.forEach((node,index)=>{if(node) node.id=index?'ring-right':'ring-left';});
       innerRings.forEach((node,index)=>{if(node) node.id=index?'ring-right-inner':'ring-left-inner';});
-      const ringKnown=ringWidthPx!==null&&ringHeightPx!==null;
       if(slab) slab.setAttribute('height',Number.isFinite(input.h)?input.h*pxPerMm:96);
       rings.forEach((node,index)=>{
-        if(!node)return; node.style.display=ringKnown?'':'none';
-        if(ringKnown){node.setAttribute('x',index?1020:180-ringWidthPx);node.setAttribute('width',ringWidthPx);node.setAttribute('height',ringHeightPx);}
+        if(!node)return; node.style.display='';
+        node.setAttribute('x',index?1020:180-visibleRingWidthPx);
+        node.setAttribute('width',visibleRingWidthPx);
+        node.setAttribute('height',visibleRingHeightPx);
       });
       innerRings.forEach((node,index)=>{
-        if(!node)return; node.style.display=ringKnown&&ringWidthPx>20&&ringHeightPx>20?'':'none';
-        const coverPx=Number.isFinite(input.cover)&&input.cover>=0?input.cover*pxPerMm:null;
-        if(ringKnown&&coverPx!==null){node.setAttribute('x',(index?1020:180-ringWidthPx)+coverPx);node.setAttribute('y',270+coverPx);node.setAttribute('width',Math.max(0,ringWidthPx-2*coverPx));node.setAttribute('height',Math.max(0,ringHeightPx-2*coverPx));}
+        if(!node)return;
+        const coverPx=Number.isFinite(input.cover)&&input.cover>=0?input.cover*pxPerMm:10;
+        node.style.display=visibleRingWidthPx>20&&visibleRingHeightPx>20?'':'none';
+        node.setAttribute('x',(index?1020:180-visibleRingWidthPx)+coverPx);
+        node.setAttribute('y',270+coverPx);
+        node.setAttribute('width',Math.max(0,visibleRingWidthPx-2*coverPx));
+        node.setAttribute('height',Math.max(0,visibleRingHeightPx-2*coverPx));
       });
       const thickness=svg.querySelector('#plate-thickness-dimension');
       if(thickness&&Number.isFinite(input.h)) {
@@ -434,13 +589,16 @@
       const wallFace=ref.querySelector('#wall-face')||ref.querySelector('text[x="1005"][y="420"]');
       const hatch=ref.querySelector('#wall-hatching')||[...ref.querySelectorAll('path')].find(path=>(path.getAttribute('d')||'').startsWith('M1020 385'));
       if(wallRect) wallRect.id='wall-geometry'; if(wallLabel) wallLabel.id='wall-label'; if(wallFace) wallFace.id='wall-face'; if(hatch) hatch.id='wall-hatching';
-      const complete=Number.isFinite(input.wall)&&Number.isFinite(input.wallOffset)&&input.wall>0&&ringWidthPx!==null&&ringHeightPx!==null;
-      for(const node of [wallRect,wallLabel,wallFace,hatch]) if(node) node.style.display=complete?'':'none';
-      if(complete) {
-        const x=1020+input.wallOffset*pxPerMm, width=input.wall*pxPerMm, wallTop=270+ringHeightPx;
-        wallRect.setAttribute('x',x); wallRect.setAttribute('y',wallTop); wallRect.setAttribute('width',width);
-        hatch.setAttribute('d',`M${x} ${wallTop+19} H${x+width} M${x} ${wallTop+39} H${x+width} M${x} ${wallTop+59} H${x+width}`);
-        wallLabel.setAttribute('x',x+width/2); wallLabel.setAttribute('y',wallTop+43); wallFace.setAttribute('x',x-15); wallFace.setAttribute('y',wallTop+30); wallFace.textContent='Lico muru';
+      for(const node of [wallRect,wallLabel,wallFace,hatch]) if(node) node.style.display='';
+      {
+        const wallWidthPx=Number.isFinite(input.wall)&&input.wall>0?input.wall*pxPerMm:100;
+        const wallOffsetPx=Number.isFinite(input.wallOffset)?input.wallOffset*pxPerMm:0;
+        const x=1020+wallOffsetPx, width=wallWidthPx, wallTop=270+visibleRingHeightPx;
+        if(wallRect){wallRect.setAttribute('x',x); wallRect.setAttribute('y',wallTop); wallRect.setAttribute('width',width);}
+        if(hatch) hatch.setAttribute('d',`M${x} ${wallTop+19} H${x+width} M${x} ${wallTop+39} H${x+width} M${x} ${wallTop+59} H${x+width}`);
+        if(wallLabel){wallLabel.setAttribute('x',x+width/2); wallLabel.setAttribute('y',wallTop+43);
+          wallLabel.textContent=Number.isFinite(input.wall)&&Number.isFinite(input.wallOffset)&&ringHeightPx!==null?'Ściana':'Ściana · szkic';}
+        if(wallFace){wallFace.setAttribute('x',x-15); wallFace.setAttribute('y',wallTop+30); wallFace.textContent='Lico muru';}
         const dim=svg.querySelector('#geometric-length');
         if(dim) {
           const paths=dim.querySelectorAll('path');
@@ -451,7 +609,10 @@
       }
     }
     const dimension=svg.querySelector('#geometric-length');
-    if(dimension) for(const path of dimension.querySelectorAll('path')) path.style.display=Number.isFinite(input.lGeom)&&Number.isFinite(input.wallOffset)&&Number.isFinite(input.wall)?'':'none';
+    if(dimension) {
+      dimension.style.display='';
+      for(const path of dimension.querySelectorAll('path')) path.style.display='';
+    }
     const geom = calculated?.common?.find(entry => entry.title.includes('Rozpiętość w schemacie'));
     putText('span-effective-field-1', 'l_eff,auto wg §5.3.2.2 = '+valueText(calculated?.autoSpan)+' mm');
     const extension=calculated?.edges?.find(edge=>edge.id==='support')?.layers?.[0]?.entries?.find(entry=>entry.title==='Wymagany zasięg w przęśle');
@@ -653,8 +814,12 @@
   };
   const setDiagramExports = enabled => ['diagram-svg','diagram-png'].forEach(id => { $(id).disabled=!enabled; });
   const syncInteractive = () => {
+    syncGeometricLength();
+    syncLegacyOtherSupport();
     const input=read(), preview=calculate(input);
     renderInteractive(input,preview.errors ? null : preview);
+    syncAutoDisplays(preview.errors ? null : preview);
+    syncLeffMode(preview.errors ? null : preview);
     syncExtensionMode(preview.errors ? null : preview);
     syncAxisModes();
     setDiagramExports(!preview.errors);
@@ -749,8 +914,9 @@
     event.preventDefault();
     const input=read();
     result = calculate(input);
+    syncAutoDisplays(result.errors ? null : result);
     if (result.errors) {
-      $('message').textContent = result.errors.join('\n');
+      $('message').textContent = calculationMessage(input,result.errors);
       result = null;
       $('results').hidden = true;
     } else {
@@ -774,7 +940,7 @@
         renderReverseLoad(null);
       }
       result.stageB=EC2DeflectionAdapter.calculateStageB(result,result.sgu,input.stageB,result.reverseLoad);
-      $('message').textContent = 'Obliczenia zaktualizowane.';
+      $('message').textContent = calculationMessage(input);
       $('summary').innerHTML = EC2Report.summary(result);
       $('drawing').innerHTML = EC2Drawing.svg(result);
       renderInteractive(read(), result);
