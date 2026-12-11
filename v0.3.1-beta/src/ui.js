@@ -54,7 +54,10 @@
   function syncGeometricLength() {
     const span = controls.find(item => item.key === 'ln')?.control;
     const geometric = controls.find(item => item.key === 'lGeom')?.control;
-    if (span && geometric && !lGeomManualToggle?.checked) geometric.value = span.value;
+    if (span && geometric && !lGeomManualToggle?.checked) {
+      geometric.value = span.value;
+      geometric.placeholder = span.value.trim() ? '' : 'Brak danych — uzupełnij pole 12';
+    }
   }
   function addManualToggle(modeKey, manualValue, automaticValue, label) {
     const source = controls.find(item => item.key === modeKey);
@@ -94,6 +97,7 @@
         const fallback=uiAutomaticLeff();
         const computed = calculated?.supportGeometry?.automaticSpan ?? calculated?.autoSpan ?? fallback;
         manual.control.value = Number.isFinite(computed) ? computed : '';
+        manual.control.placeholder = Number.isFinite(computed) ? '' : 'Brak danych — uzupełnij pola: '+missingGeometryFields(['h','bearing1','bearing2','ln']).join(', ');
       }
     }
     if (autoDisplays.has('leff')) autoDisplays.get('leff').row.hidden = !automatic;
@@ -406,6 +410,13 @@
     return Number.isFinite(ln)&&Number.isFinite(h)&&Number.isFinite(t1)&&Number.isFinite(t2)
       ? ln+Math.min(h/2,t1/2)+Math.min(h/2,t2/2) : null;
   }
+  const geometryFieldNumbers={h:1,b:2,cover:3,ringWidth:4,ringHeight:5,wall:6,wallOffset:7,stirrupDiameter:8,bearing1:9,bearing2:10,otherSupport:11,ln:12,lGeom:13,leff:14,extension:15,freeLd:16,freeExtension:17};
+  function missingGeometryFields(keys) {
+    return keys.filter(key=>{
+      const control=controls.find(item=>item.key===key)?.control;
+      return !control || !control.value.trim();
+    }).map(key=>geometryFieldNumbers[key]).filter(Boolean);
+  }
   function syncAutoDisplays(calculated) {
     const values={
       bearing2:calculated?.supportGeometry?.overlap,
@@ -416,8 +427,10 @@
     };
     for(const [key,{value}] of autoDisplays) {
       const item=values[key];
-      if(item&&typeof item==='object'&&'formula' in item) value.textContent=item.formula+'; '+item.substitution+' = '+valueText(item.value)+' mm';
-      else if(key==='extension') value.textContent='lₛ,req = 0,2 × l_eff = '+valueText(item)+' mm';
+      const missing=key==='leff' ? missingGeometryFields(['h','bearing1','bearing2','ln']) : key==='extension' ? missingGeometryFields(['leff']) : [];
+      if(item&&typeof item==='object'&&'formula' in item&&!missing.length) value.textContent=item.formula+'; '+item.substitution+' = '+valueText(item.value)+' mm';
+      else if(key==='extension') value.textContent=missing.length?'Brak danych — uzupełnij pola: '+missing.join(', '):'lₛ,req = 0,2 × l_eff = '+valueText(item)+' mm';
+      else if(key==='leff'&&missing.length) value.textContent='Brak danych — uzupełnij pola: '+missing.join(', ');
       else value.textContent=valueText(item)+' mm';
     }
   }
