@@ -91,14 +91,9 @@
       manual.control.readOnly = automatic && !override;
       manual.control.classList.toggle('auto-calculated',automatic && !override);
       if (automatic && !override) {
-        const ln=Number(controls.find(item=>item.key==='ln')?.control.value);
-        const h=Number(controls.find(item=>item.key==='h')?.control.value);
-        const t1=Number(controls.find(item=>item.key==='bearing1')?.control.value);
-        const t2=Number(controls.find(item=>item.key==='bearing2')?.control.value);
-        const fallback=Number.isFinite(ln)&&Number.isFinite(h)&&Number.isFinite(t1)&&Number.isFinite(t2)
-          ? ln+Math.min(h/2,t1/2)+Math.min(h/2,t2/2) : null;
+        const fallback=uiAutomaticLeff();
         const computed = calculated?.supportGeometry?.automaticSpan ?? calculated?.autoSpan ?? fallback;
-        if (Number.isFinite(computed)) manual.control.value = computed;
+        manual.control.value = Number.isFinite(computed) ? computed : '';
       }
     }
     if (autoDisplays.has('leff')) autoDisplays.get('leff').row.hidden = !automatic;
@@ -403,10 +398,16 @@
   }
 
   function valueText(value) { return value === null || value === undefined || value === '' ? 'brak danych' : String(value).replace('.', ','); }
+  function uiAutomaticLeff() {
+    const number = key => Number(controls.find(item=>item.key===key)?.control.value);
+    const ln=number('ln'), h=number('h'), t1=number('bearing1'), t2=number('bearing2');
+    return Number.isFinite(ln)&&Number.isFinite(h)&&Number.isFinite(t1)&&Number.isFinite(t2)
+      ? ln+Math.min(h/2,t1/2)+Math.min(h/2,t2/2) : null;
+  }
   function syncAutoDisplays(calculated) {
     const values={
       bearing2:calculated?.supportGeometry?.overlap,
-      leff:calculated?.supportGeometry?.automaticSpan,
+      leff:calculated?.supportGeometry?.automaticSpan ?? uiAutomaticLeff(),
       extension:calculated?.supportExtension?.proposal,
       'top.axis':calculated?.axes?.top,
       'bottom.axis':calculated?.axes?.bottom
