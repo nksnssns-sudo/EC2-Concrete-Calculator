@@ -216,7 +216,7 @@ async function run() {
     assert.equal(manualT2State.parentHidden,true,'auto mode does not request redundant manual t2 input: '+JSON.stringify(manualT2State));
     assert.equal(await page.getByLabel('Ręczny zasięg zakotwienia B od lica podpory [mm]').evaluate(el=>el.closest('label').hidden),true,
       'proposal mode does not invite a second manual extension entry');
-    assert.equal(await page.getByLabel('Legacy: szerokość drugiego oparcia dla pozostałych obliczeń [mm]').inputValue(),'40');
+    assert.equal(await page.getByLabel('Legacy: szerokość drugiego oparcia dla pozostałych obliczeń [mm]').inputValue(),'250','legacy field mirrors the visible t2 value');
     const legacyRoundTrip=JSON.parse((await downloaded('save')).toString());
     assert.equal(legacyRoundTrip.input.otherSupport,40,'unused legacy geometry is preserved through JSON export');
     assert.match(await page.locator('#span-formula').textContent(),/t₂ = b_overlap.*50 mm/);
