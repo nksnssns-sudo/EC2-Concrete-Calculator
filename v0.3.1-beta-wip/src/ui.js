@@ -47,7 +47,7 @@
     const legacy = controls.find(item => item.key === 'otherSupport');
     const bearing = controls.find(item => item.key === 'bearing2');
     if (legacy) {
-      if (!legacy.control.value.trim() && bearing?.control.value.trim()) legacy.control.value = bearing.control.value;
+      if (bearing?.control.value.trim()) legacy.control.value = bearing.control.value;
       legacy.control.closest('label').hidden = false;
     }
   }
@@ -336,6 +336,7 @@
       if (key === 'reverseLoad.mode' && input.reverseLoad === undefined) value = 'known';
       if (key === 'freeExtension' && (value === null || value === undefined || value === '')) value = 0;
       if (key === 'reverseLoad.gkIncludesSelfWeight') value = imported === true ? 'yes' : imported === false ? 'no' : '';
+      if (key === 'otherSupport') control.dataset.legacyValue = value ?? '';
       if(key==='extensionMode'&&imported===undefined&&input.extension!==null&&input.extension!==undefined) value='manual';
       if(['top.axisMode','bottom.axisMode'].includes(key)&&imported===undefined) {
         const side=key.split('.')[0]; value=input[side]?.axis!==null&&input[side]?.axis!==undefined?'manual':'auto';
@@ -378,7 +379,8 @@
     const data = structuredClone(defaults);
     data.edges = [];
     for (const {key,type,control} of controls) {
-      const raw = control.value.trim();
+      const raw = key === 'otherSupport' && control.dataset.legacyValue !== undefined
+        ? control.dataset.legacyValue.trim() : control.value.trim();
       if (key.startsWith('edges.')) {
         if (control.checked) data.edges.push(key.slice(6));
         continue;
@@ -785,6 +787,7 @@
   const setDiagramExports = enabled => ['diagram-svg','diagram-png'].forEach(id => { $(id).disabled=!enabled; });
   const syncInteractive = () => {
     syncGeometricLength();
+    syncLegacyOtherSupport();
     const input=read(), preview=calculate(input);
     renderInteractive(input,preview.errors ? null : preview);
     syncAutoDisplays(preview.errors ? null : preview);
