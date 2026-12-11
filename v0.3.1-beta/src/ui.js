@@ -417,6 +417,21 @@
       return !control || !control.value.trim();
     }).map(key=>geometryFieldNumbers[key]).filter(Boolean);
   }
+  function calculationMessage(input, errors=[]) {
+    const missing=new Set();
+    const add=keys=>keys.forEach(key=>missing.add(geometryFieldNumbers[key]));
+    const keyErrors=['h','cover','ringWidth','ringHeight','wall','wallOffset','stirrupDiameter','bearing1','bearing2','otherSupport','ln','lGeom','leff','extension','freeLd','freeExtension'];
+    for(const key of keyErrors) if(errors.some(error=>error.startsWith(key+' ')||error.includes('('+key+')'))) add([key]);
+    if(input.leffMode==='auto'&&uiAutomaticLeff()===null) {
+      add(['h','bearing1','ln']);
+      if(input.bearing2Mode!=='auto-overlap'||!input.wall||!input.ringWidth||input.wallOffset===null||input.wallOffset===undefined) add(['bearing2']);
+    }
+    if(input.edges?.includes('support')&&input.extensionMode==='proposal'&&uiAutomaticLeff()===null) add(['leff']);
+    if(input.edges?.includes('free')&&input.freeLd===null) add(['freeLd']);
+    const fieldText=[...missing].sort((a,b)=>a-b).map(number=>'pole '+number).join(', ');
+    if(!fieldText) return errors.length?'Nie można wykonać obliczeń:\n'+errors.join('\n'):'Obliczenia zaktualizowane.';
+    return 'Brakuje danych do obliczeń. Uzupełnij: '+fieldText+'.\n'+(errors.length?errors.join('\n'):'');
+  }
   function syncAutoDisplays(calculated) {
     const values={
       bearing2:calculated?.supportGeometry?.overlap,
@@ -901,7 +916,7 @@
     result = calculate(input);
     syncAutoDisplays(result.errors ? null : result);
     if (result.errors) {
-      $('message').textContent = result.errors.join('\n');
+      $('message').textContent = calculationMessage(input,result.errors);
       result = null;
       $('results').hidden = true;
     } else {
@@ -925,7 +940,7 @@
         renderReverseLoad(null);
       }
       result.stageB=EC2DeflectionAdapter.calculateStageB(result,result.sgu,input.stageB,result.reverseLoad);
-      $('message').textContent = 'Obliczenia zaktualizowane.';
+      $('message').textContent = calculationMessage(input);
       $('summary').innerHTML = EC2Report.summary(result);
       $('drawing').innerHTML = EC2Drawing.svg(result);
       renderInteractive(read(), result);
